@@ -1,10 +1,16 @@
 package com.pgmusic.player
 
+import android.Manifest
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +31,8 @@ private val Panel = Color(0xFF171720)
 private val Purple = Color(0xFFAA72FF)
 private val Muted = Color(0xFFAAA5B8)
 
+data class AudioTrack(val id: Long, val title: String, val artist: String, val album: String)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,9 +43,55 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PgMusicApp() {
     var tab by remember { mutableStateOf("Início") }
-    var playing by remember { mutableStateOf(false) }
+    var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
-    val songs = listOf("Sua primeira música aparecerá aqui", "Adicione arquivos de áudio", "Biblioteca PG MUSIC")
+    var permissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                androidx.compose.ui.platform.LocalContext.current,
+                if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+                else Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionGranted = granted
+    }
+
+    LaunchedEffect(permissionGranted) {
+        if (permissionGranted) {
+            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM
+            )
+            val found = mutableListOf<AudioTrack>()
+            context.contentResolver.query(
+                collection, projection,
+                "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
+                "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                while (cursor.moveToNext()) {
+                    found.add(AudioTrack(
+                        cursor.getLong(idCol),
+                        cursor.getString(titleCol) ?: "Faixa sem título",
+                        cursor.getString(artistCol) ?: "Artista desconhecido",
+                        cursor.getString(albumCol) ?: "Álbum desconhecido"
+                    ))
+                }
+            }
+            tracks = found
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Purple, background = Bg, surface = Panel)) {
         Scaffold(containerColor = Bg, bottomBar = {
             NavigationBar(containerColor = Panel, contentColor = Muted) {
@@ -66,9 +120,11 @@ fun PgMusicApp() {
                     }
                 }
                 when(tab) {
-                    "Início" -> HomeScreen(selectedSong, playing, onPlay = { playing = !playing }, onLibrary = { tab = "Músicas" })
-                    "Músicas" -> LibraryScreen(songs) { selectedSong = it; playing = true }
-                    "Pastas" -> SimpleScreen("Pastas do dispositivo", "A leitura das pastas será ativada na próxima etapa.", Icons.Default.FolderOpen)
+                    "Início" -> HomeScreen(selectedSong, tracks.size) { tab = "Músicas" }
+                    "Músicas" -> LibraryScreen(tracks, permissionGranted,
+                        onRequestPermission = { permissionLauncher.launch(permission) },
+                        onSelect = { selectedSong = it.title })
+                    "Pastas" -> SimpleScreen("Pastas do dispositivo", "A seleção manual de pastas será adicionada em seguida.", Icons.Default.FolderOpen)
                     "Playlists" -> SimpleScreen("Suas playlists", "Aqui você poderá criar e organizar suas listas.", Icons.Default.QueueMusic)
                     else -> SimpleScreen("Configurações", "Busca automática • Escolher pastas • Equalizador", Icons.Default.Tune)
                 }
@@ -78,14 +134,13 @@ fun PgMusicApp() {
 }
 
 @Composable
-private fun HomeScreen(song: String, playing: Boolean, onPlay: () -> Unit, onLibrary: () -> Unit) {
+private fun HomeScreen(song: String, count: Int, onLibrary: () -> Unit) {
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-    Text("Sua música,
-sem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+    Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(22.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("TOCANDO AGORA", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+            Text("BIBLIOTECA DO DISPOSITIVO", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = Color(0xFF34214F), shape = RoundedCornerShape(16.dp), modifier = Modifier.size(64.dp)) {
@@ -93,17 +148,9 @@ sem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bo
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(song, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("PG MUSIC", color = Muted, fontSize = 12.sp)
+                    Text("$count músicas encontradas", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(song, color = Muted, fontSize = 12.sp, maxLines = 1)
                 }
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = {}) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White) }
-                FilledIconButton(onClick = onPlay, modifier = Modifier.size(54.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple)) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Bg, modifier = Modifier.size(30.dp))
-                }
-                IconButton(onClick = {}) { Icon(Icons.Default.SkipNext, null, tint = Color.White) }
             }
         }
     }
@@ -121,21 +168,47 @@ sem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bo
 }
 
 @Composable
-private fun LibraryScreen(songs: List<String>, onSelect: (String) -> Unit) {
+private fun LibraryScreen(
+    tracks: List<AudioTrack>,
+    permissionGranted: Boolean,
+    onRequestPermission: () -> Unit,
+    onSelect: (AudioTrack) -> Unit
+) {
     Text("Biblioteca", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Text("Suas músicas em um só lugar", color = Muted)
-    Spacer(Modifier.height(18.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Icon(Icons.Default.LibraryMusic, null, tint = Purple, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.height(8.dp))
-            Text("Sua biblioteca está vazia", color = Color.White, fontWeight = FontWeight.Bold)
-            Text("Na próxima etapa vamos conectar o PG MUSIC às músicas do celular.", color = Muted, fontSize = 13.sp)
+    Text("Músicas encontradas no celular", color = Muted)
+    Spacer(Modifier.height(14.dp))
+    if (!permissionGranted) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Icon(Icons.Default.LibraryMusic, null, tint = Purple, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.height(8.dp))
+                Text("Permita o acesso às músicas", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("O Android vai pedir autorização para o PG MUSIC localizar os arquivos de áudio.", color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = onRequestPermission, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+                    Text("Permitir acesso", color = Bg)
+                }
+            }
         }
-    }
-    Spacer(Modifier.height(16.dp))
-    Button(onClick = { onSelect("Prévia do PG MUSIC") }, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-        Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Testar controles")
+    } else if (tracks.isEmpty()) {
+        Text("Nenhuma música encontrada. Adicione arquivos de áudio ao dispositivo e atualize a biblioteca.", color = Muted)
+    } else {
+        Text("${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
+        LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tracks, key = { it.id }) { track ->
+                Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.MusicNote, null, tint = Purple)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        }
+                        Icon(Icons.Default.PlayArrow, null, tint = Muted)
+                    }
+                }
+            }
+        }
     }
 }
 
