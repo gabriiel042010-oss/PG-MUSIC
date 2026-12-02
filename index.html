@@ -30,13 +30,13 @@ button,input{font:inherit}button{cursor:pointer;border:0;color:inherit}.app{max-
 </main></div>
 <footer class="player">
 <div class="now"><div class="art">♫</div><div style="min-width:0"><strong id="nowTitle">Nenhuma música tocando</strong><small id="nowArtist">PG MUSIC</small></div></div>
-<div class="controls"><div class="ctrls"><button id="shuffle" title="Aleatório">⤨</button><button id="prev" title="Anterior">⏮</button><button class="big" id="toggle">▶</button><button id="next" title="Próxima">⏭</button><button id="repeat" title="Repetir">↻</button></div><div class="progress"><span id="current">0:00</span><input type="range" id="seek" min="0" max="100" value="0"><span id="duration">0:00</span></div></div>
+<div class="controls"><div class="ctrls"><button id="shuffle" title="Aleatório">⤨</button><button id="prev" title="Anterior">⏮</button><button class="big" id="toggle">▶</button><button id="next" title="Próxima">⏭</button><button id="repeat" title="Repetir">↻</button><button id="sleep" title="Temporizador">⏱</button></div><div class="progress"><span id="current">0:00</span><input type="range" id="seek" min="0" max="100" value="0"><span id="duration">0:00</span></div></div>
 <div class="volume">🔊 <input id="volume" type="range" min="0" max="1" step=".01" value=".85"></div>
 </footer>
 </div>
 <audio id="audio"></audio>
 <script>
-const $=id=>document.getElementById(id);let songs=[],current=-1,shuffle=false,repeat=false,playlists=[];const audio=$('audio');let ctx=null,source=null,filters=[];
+const $=id=>document.getElementById(id);let songs=[],current=-1,shuffle=false,repeat=false,playlists=[],favorites=new Set(),sleepTimer=null;const audio=$('audio');let ctx=null,source=null,filters=[];
 function fmt(s){if(!isFinite(s))return'0:00';return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
 function render(){let q=$('search').value.toLowerCase();$('count').textContent=songs.length+' música(s) adicionada(s)';let shown=songs.map((s,i)=>({...s,i})).filter(s=>(s.name+' '+s.artist).toLowerCase().includes(q));$('tracks').innerHTML=shown.length?shown.map(s=>`<div class="track"><div class="cover">♫</div><div><strong>${esc(s.name)}</strong><small>${esc(s.artist||'Arquivo local')}</small></div><button class="play" data-play="${s.i}">▶</button></div>`).join(''):'<div class="empty">Nenhuma música encontrada.</div>'}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -49,6 +49,7 @@ $('drop').onclick=()=>$('files').click();$('drop').ondragover=e=>{e.preventDefau
 $('toggle').onclick=()=>{if(current<0){if(songs.length)play(0)}else if(audio.paused){audio.play();$('toggle').textContent='Ⅱ'}else{audio.pause();$('toggle').textContent='▶'}};
 $('next').onclick=next;$('prev').onclick=()=>play(current-1);$('shuffle').onclick=()=>{shuffle=!shuffle;$('shuffle').style.color=shuffle?'#c7a2ff':''};$('repeat').onclick=()=>{repeat=!repeat;$('repeat').style.color=repeat?'#c7a2ff':''};audio.onended=()=>repeat?(audio.currentTime=0,audio.play()):next();
 audio.ontimeupdate=()=>{$('seek').value=audio.duration?audio.currentTime/audio.duration*100:0;$('current').textContent=fmt(audio.currentTime);$('duration').textContent=fmt(audio.duration)};$('seek').oninput=()=>{if(audio.duration)audio.currentTime=$('seek').value/100*audio.duration};$('volume').oninput=e=>audio.volume=e.target.value;
+$('sleep').onclick=()=>{let mins=prompt('Parar a música em quantos minutos? (0 cancela)');if(mins===null)return;mins=Number(mins);if(!Number.isFinite(mins)||mins<0){alert('Digite um número válido.');return}if(sleepTimer)clearTimeout(sleepTimer);if(mins===0){sleepTimer=null;alert('Temporizador cancelado.');return}sleepTimer=setTimeout(()=>{audio.pause();$('toggle').textContent='▶';sleepTimer=null;alert('Reprodução pausada pelo temporizador.');},mins*60000);alert('Temporizador ativado: '+mins+' minuto(s).')};
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');['library','playlists','equalizer'].forEach(v=>$(v).classList.toggle('hidden',v!==b.dataset.view))});
 $('newList').onclick=()=>{let n=prompt('Nome da playlist:');if(n){playlists.push(n);$('lists').innerHTML=playlists.map(x=>`<div class="track"><div class="cover">☷</div><div><strong>${esc(x)}</strong><small>Playlist PG MUSIC</small></div><span>♫</span></div>`).join('')}};
 const freqs=[60,120,250,500,1000,2000,4000,8000,12000,16000];$('bands').innerHTML=freqs.map((f,i)=>`<label class="band"><input type="range" min="-12" max="12" value="0" data-band="${i}"><span>${f>=1000?(f/1000)+'k':f}</span></label>`).join('');
