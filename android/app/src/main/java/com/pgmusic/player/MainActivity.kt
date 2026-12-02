@@ -45,16 +45,16 @@ fun PgMusicApp() {
     var tab by remember { mutableStateOf("Início") }
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
-    var permissionGranted by remember {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var permissionGranted by remember(context) {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
-                androidx.compose.ui.platform.LocalContext.current,
+                context,
                 if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
                 else Manifest.permission.READ_EXTERNAL_STORAGE
             ) == PackageManager.PERMISSION_GRANTED
         )
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionGranted = granted
