@@ -329,6 +329,7 @@ fun PgMusicApp() {
                     "Pastas" -> FolderScreen(
                         selectedFolder = selectedFolder,
                         onSelectTrack = { track -> startTrack(tracks.indexOf(track)) },
+                        onAddTracksToQueue = { selected -> addTracksToQueue(selected) },
                         onChooseFolder = { folderPicker.launch(selectedFolder) },
                         onClearFolder = {
                             selectedFolder?.let { uri ->
@@ -630,6 +631,7 @@ private fun LibraryScreen(
 private fun FolderScreen(
     selectedFolder: Uri?,
     onSelectTrack: (AudioTrack) -> Unit,
+    onAddTracksToQueue: (List<AudioTrack>) -> Unit,
     onChooseFolder: () -> Unit,
     onClearFolder: () -> Unit
 ) {
@@ -640,6 +642,7 @@ private fun FolderScreen(
     var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var folderTracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var folderSearch by remember { mutableStateOf("") }
+    var selectedFolderUris by remember(selectedFolder) { mutableStateOf(emptySet<String>()) }
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
 
@@ -728,21 +731,40 @@ private fun FolderScreen(
             shape = RoundedCornerShape(12.dp)
         )
         if (folderTracks.isNotEmpty()) {
+            val visibleFolderTracks = folderTracks.filter { folderSearch.isBlank() || it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) || it.album.contains(folderSearch, true) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("MÚSICAS DESTA PASTA", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { folderTracks.firstOrNull { it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) }?.let(onSelectTrack) }) {
-                    Icon(Icons.Default.PlayArrow, null, tint = Purple)
-                    Text("Tocar primeira", color = Purple)
+                TextButton(onClick = { selectedFolderUris = if (selectedFolderUris.containsAll(visibleFolderTracks.map { it.uri })) selectedFolderUris - visibleFolderTracks.map { it.uri }.toSet() else selectedFolderUris + visibleFolderTracks.map { it.uri } }) {
+                    Text(if (visibleFolderTracks.isNotEmpty() && selectedFolderUris.containsAll(visibleFolderTracks.map { it.uri })) "Desmarcar" else "Selecionar todas", color = Purple, fontSize = 10.sp)
                 }
             }
-            val visibleFolderTracks = folderTracks.filter { folderSearch.isBlank() || it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) || it.album.contains(folderSearch, true) }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+            Text("${selectedFolderUris.size} selecionada(s) • ${visibleFolderTracks.size} visível(is)",color=Muted,fontSize=11.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick={onSelectTrack(visibleFolderTracks.first())},enabled=visibleFolderTracks.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
+                    Icon(Icons.Default.PlayArrow,null); Text("Tocar primeira",fontSize=10.sp)
+                }
+                OutlinedButton(onClick={onAddTracksToQueue(visibleFolderTracks)},enabled=visibleFolderTracks.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
+                    Icon(Icons.Default.QueueMusic,null); Text("Adicionar pasta",fontSize=10.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                Button(onClick={onAddTracksToQueue(folderTracks.filter { it.uri in selectedFolderUris });selectedFolderUris=emptySet()},enabled=selectedFolderUris.isNotEmpty(),modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Purple),contentPadding=PaddingValues(4.dp)) {
+                    Text("Adicionar selecionadas à fila",color=Bg,fontSize=10.sp)
+                }
+                TextButton(onClick={selectedFolderUris=emptySet()},enabled=selectedFolderUris.isNotEmpty()) { Text("Limpar seleção",color=Muted,fontSize=10.sp) }
+            }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
                 items(visibleFolderTracks, key = { it.uri }) { track ->
-                    TextButton(onClick = { onSelectTrack(track) }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.MusicNote, null, tint = Purple)
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, color = Color.White, maxLines = 1)
-                            Text(track.artist + " • " + track.album, color = Muted, fontSize = 10.sp, maxLines = 1)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Checkbox(checked=track.uri in selectedFolderUris,onCheckedChange={checked->
+                            selectedFolderUris=if(checked) selectedFolderUris+track.uri else selectedFolderUris-track.uri
+                        },colors=CheckboxDefaults.colors(checkedColor=Purple,uncheckedColor=Muted))
+                        TextButton(onClick = { onSelectTrack(track) }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.MusicNote, null, tint = Purple)
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, color = Color.White, maxLines = 1)
+                                Text(track.artist + " • " + track.album, color = Muted, fontSize = 10.sp, maxLines = 1)
+                            }
                         }
                     }
                 }
