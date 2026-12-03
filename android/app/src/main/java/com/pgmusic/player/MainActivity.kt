@@ -352,6 +352,7 @@ private fun LibraryScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val sortPrefs = remember(context) { context.getSharedPreferences("pg_music_library", android.content.Context.MODE_PRIVATE) }
     var libraryCategory by remember { mutableStateOf("Músicas") }
+    var collapsedGroups by remember(libraryCategory) { mutableStateOf(emptySet<String>()) }
     var sortBy by remember { mutableStateOf(sortPrefs.getString("sort_by", "Título") ?: "Título") }
     var ascending by remember { mutableStateOf(sortPrefs.getBoolean("ascending", true)) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -404,7 +405,12 @@ private fun LibraryScreen(
             FilterChip(
                 selected = libraryCategory == category,
                 onClick = { libraryCategory = category },
-                label = { Text(category) },
+                label = { Text(category + " (" + when (category) {
+                    "Artistas" -> tracks.map { it.artist.ifBlank { "Artista desconhecido" } }.distinct().size
+                    "Álbuns" -> tracks.map { it.album.ifBlank { "Álbum desconhecido" } }.distinct().size
+                    "Gêneros" -> tracks.map { it.genre.ifBlank { "Gênero desconhecido" } }.distinct().size
+                    else -> tracks.size
+                } + ")") },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Color(0xFF34214F),
                     selectedLabelColor = Purple
@@ -471,15 +477,32 @@ private fun LibraryScreen(
         }
         val visibleCount = groupedTracks.values.sumOf { it.size }
         Text("$visibleCount de ${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
+        if (libraryCategory != "Músicas") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { collapsedGroups = emptySet() }) { Text("Expandir tudo", color = Purple, fontSize = 11.sp) }
+                TextButton(onClick = { collapsedGroups = groupedTracks.keys }) { Text("Recolher tudo", color = Purple, fontSize = 11.sp) }
+            }
+        }
         LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             groupedTracks.forEach { (groupName, groupTracks) ->
                 item(key = "group:$groupName") {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(groupName, color = Purple, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Text(groupTracks.size.toString() + " faixas", color = Muted, fontSize = 11.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text(groupName, color = Purple, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                            Text(groupTracks.size.toString() + " faixas", color = Muted, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { onSelect(groupTracks.first()) }) {
+                            Icon(Icons.Default.PlayArrow, "Reproduzir $groupName", tint = Purple)
+                        }
+                        IconButton(onClick = {
+                            collapsedGroups = if (groupName in collapsedGroups) collapsedGroups - groupName else collapsedGroups + groupName
+                        }) {
+                            Icon(if (groupName in collapsedGroups) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                if (groupName in collapsedGroups) "Expandir $groupName" else "Recolher $groupName", tint = Muted)
+                        }
                     }
                 }
-                items(groupTracks, key = { it.uri }) { track ->
+                if (groupName !in collapsedGroups) items(groupTracks, key = { it.uri }) { track ->
                     Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.MusicNote, null, tint = Purple)
