@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 private val Bg = Color(0xFF09090D)
 private val Panel = Color(0xFF171720)
@@ -51,6 +52,8 @@ fun PgMusicApp() {
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
     val latestTracks by rememberUpdatedState(tracks)
     val context = androidx.compose.ui.platform.LocalContext.current
     val player = remember(context) { ExoPlayer.Builder(context).build() }
@@ -73,6 +76,14 @@ fun PgMusicApp() {
             player.release()
         }
     }
+    LaunchedEffect(player, isPlaying, currentIndex) {
+        while (true) {
+            positionMs = player.currentPosition.coerceAtLeast(0L)
+            durationMs = player.duration.takeIf { it > 0L } ?: 0L
+            delay(500)
+        }
+    }
+
     fun startTrack(index: Int) {
         if (tracks.isEmpty()) return
         val safeIndex = ((index % tracks.size) + tracks.size) % tracks.size
@@ -137,14 +148,29 @@ fun PgMusicApp() {
             Column {
                 if (currentIndex >= 0) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(tracks.getOrNull(currentIndex)?.artist ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(tracks.getOrNull(currentIndex)?.artist ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                                }
+                                IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
+                                IconButton(onClick = { if (isPlaying) player.pause() else player.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
+                                IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
                             }
-                            IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
-                            IconButton(onClick = { if (isPlaying) player.pause() else player.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
-                            IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
+                            if (durationMs > 0L) {
+                                Slider(
+                                    value = positionMs.coerceIn(0L, durationMs).toFloat(),
+                                    onValueChange = { value -> positionMs = value.toLong() },
+                                    onValueChangeFinished = { player.seekTo(positionMs) },
+                                    valueRange = 0f..durationMs.toFloat(),
+                                    modifier = Modifier.fillMaxWidth().height(24.dp)
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(formatTime(positionMs), color = Muted, fontSize = 10.sp)
+                                    Text(formatTime(durationMs), color = Muted, fontSize = 10.sp)
+                                }
+                            }
                         }
                     }
                 }
@@ -280,4 +306,12 @@ private fun SimpleScreen(title: String, description: String, icon: androidx.comp
             Text("Em desenvolvimento", color = Color.White, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
 }
