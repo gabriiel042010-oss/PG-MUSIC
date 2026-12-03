@@ -550,7 +550,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                when { clipping -> "Clipping digital detectado"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; else -> "Aguardando áudio PCM" },
+                when { clipping -> "Picos próximos do limite (possível clipping)"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; else -> "Aguardando áudio PCM" },
                 color = if (clipping) Color(0xFFFF7777) else if (eqRisk) Color(0xFFFFB45C) else Purple,
                 fontWeight = FontWeight.Bold
             )
