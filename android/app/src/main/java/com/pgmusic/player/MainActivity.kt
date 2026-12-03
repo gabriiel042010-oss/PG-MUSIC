@@ -270,8 +270,8 @@ fun PgMusicApp() {
                             selectedFolder = null
                         }
                     )
-                    "Playlists" -> SimpleScreen("Suas playlists", "Aqui você poderá criar e organizar suas listas.", Icons.Default.QueueMusic)
-                    else -> SimpleScreen("Configurações", "Busca automática • Escolher pastas • Equalizador", Icons.Default.Tune)
+                    "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
+                    else -> SettingsScreen(context)
                 }
             }
         }
@@ -462,6 +462,46 @@ private fun FolderScreen(
 }
 
 @Composable
+private data class SavedPlaylist(val name: String, val uris: List<String>)
+private fun readPlaylists(prefs: android.content.SharedPreferences): List<SavedPlaylist> {
+    val raw = prefs.getString("items", null) ?: return emptyList()
+    return runCatching { val a = org.json.JSONArray(raw); (0 until a.length()).map { i -> val o = a.getJSONObject(i); val u = o.getJSONArray("uris"); SavedPlaylist(o.getString("name"), (0 until u.length()).map { u.getString(it) }) } }.getOrDefault(emptyList())
+}
+private fun writePlaylists(prefs: android.content.SharedPreferences, lists: List<SavedPlaylist>) {
+    val a = org.json.JSONArray(); lists.forEach { p -> val u = org.json.JSONArray(); p.uris.forEach { u.put(it) }; a.put(org.json.JSONObject().put("name",p.name).put("uris",u)) }; prefs.edit().putString("items",a.toString()).apply()
+}
+@Composable
+private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("pg_music_playlists", android.content.Context.MODE_PRIVATE) }
+    var lists by remember { mutableStateOf(readPlaylists(prefs)) }; var name by remember { mutableStateOf("") }; var creating by remember { mutableStateOf(false) }; var adding by remember { mutableStateOf<String?>(null) }
+    fun save(next: List<SavedPlaylist>) { lists=next; writePlaylists(prefs,next) }
+    Text("Suas playlists",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Text("Listas salvas neste aparelho",color=Muted,fontSize=13.sp); Spacer(Modifier.height(12.dp))
+    Button(onClick={creating=true},colors=ButtonDefaults.buttonColors(containerColor=Purple)){ Icon(Icons.Default.Add,null,tint=Bg); Text("Criar playlist",color=Bg) }
+    if(lists.isEmpty()) Text("Você ainda não criou playlists.",color=Muted)
+    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=18.dp)){ items(lists,key={it.name}){ p ->
+        val songs=p.uris.mapNotNull{u->tracks.firstOrNull{it.uri==u}}
+        Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(12.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){Text(p.name,color=Color.White,fontWeight=FontWeight.Bold);Text(songs.size.toString()+" músicas",color=Muted,fontSize=12.sp)}
+                IconButton(onClick={adding=p.name}){Icon(Icons.Default.Add,"Adicionar",tint=Purple)}; IconButton(onClick={save(lists.filterNot{it.name==p.name})}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)} }
+            songs.forEach{song->TextButton(onClick={onSelect(song)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}}
+            if(songs.isEmpty()) Text("Use + para adicionar músicas.",color=Muted,fontSize=12.sp)
+        }}
+    }}
+    if(creating) AlertDialog(onDismissRequest={creating=false},title={Text("Nova playlist")},text={OutlinedTextField(value=name,onValueChange={name=it},label={Text("Nome")},singleLine=true)},confirmButton={TextButton(onClick={val n=name.trim();if(n.isNotEmpty()&&lists.none{it.name.equals(n,true)})save(lists+SavedPlaylist(n,emptyList()));name="";creating=false}){Text("Criar")}},dismissButton={TextButton(onClick={creating=false}){Text("Cancelar")}})
+    adding?.let{target->AlertDialog(onDismissRequest={adding=null},title={Text("Adicionar músicas")},text={LazyColumn(Modifier.heightIn(max=400.dp)){items(tracks,key={it.uri}){song->val has=lists.firstOrNull{it.name==target}?.uris?.contains(song.uri)==true;TextButton(enabled=!has,onClick={save(lists.map{p->if(p.name==target&&!p.uris.contains(song.uri))p.copy(uris=p.uris+song.uri)else p})},modifier=Modifier.fillMaxWidth()){Icon(if(has)Icons.Default.Check else Icons.Default.Add,null,tint=Purple);Text(song.title,color=Color.White,maxLines=1)}}}},confirmButton={TextButton(onClick={adding=null}){Text("Concluir")}})}
+}
+@Composable
+private fun SettingsScreen(context: android.content.Context) {
+    val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    var volume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }; val max=remember{audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
+    var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
+    val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){notifications=it}
+    Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.height(12.dp))
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Volume de mídia",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Ajusta o volume geral de áudio do Android.",color=Muted,fontSize=12.sp);Slider(value=volume.coerceIn(0f,max.toFloat()),onValueChange={volume=it;audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,it.toInt(),0)},valueRange=0f..max.toFloat());Text(volume.toInt().toString()+" / "+max,color=Purple,fontSize=12.sp)}}
+    Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
+    Spacer(Modifier.height(12.dp)); SimpleScreen("Equalizador", "Equalizador de 10 bandas será integrado ao mecanismo de áudio em uma etapa própria.", Icons.Default.Tune)
+}
 private fun SimpleScreen(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))

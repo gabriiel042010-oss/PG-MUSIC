@@ -23,6 +23,11 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        val activePlayer = mediaSession?.player
+        if (activePlayer == null || !activePlayer.isPlaying) stopSelf()
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
