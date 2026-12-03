@@ -114,7 +114,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private fun scheduleSleepTimer(minutes: Int) {
-        sleepTimerRunnable?.let(stateHandler::removeCallbacks)
+        sleepTimerRunnable?.let { stateHandler.removeCallbacks(it) }
         sleepTimerRunnable = null
         if (minutes <= 0) {
             queuePrefs.edit().remove("sleep_deadline_ms").apply()
