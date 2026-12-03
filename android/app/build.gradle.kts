@@ -10,8 +10,8 @@ android {
         applicationId = "com.pgmusic.player"
         minSdk = 23
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.3"
+        versionCode = 9
+        versionName = "0.5.4"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
