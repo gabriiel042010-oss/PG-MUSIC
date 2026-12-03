@@ -408,6 +408,9 @@ private fun HomeScreen(
     onSeek: (Long) -> Unit,
     onLibrary: () -> Unit
 ) {
+    var seeking by remember { mutableStateOf(false) }
+    var seekValue by remember { mutableFloatStateOf(positionMs.toFloat()) }
+    val shownPosition = if (seeking) seekValue.toLong() else positionMs
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(18.dp))
@@ -424,9 +427,16 @@ private fun HomeScreen(
             Spacer(Modifier.height(16.dp))
             Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1)
             Text(artist,color=Muted,fontSize=12.sp,maxLines=1)
-            Slider(value=if(durationMs>0) positionMs.coerceIn(0L,durationMs).toFloat() else 0f,onValueChange={onSeek(it.toLong())},valueRange=0f..durationMs.coerceAtLeast(1L).toFloat(),enabled=durationMs>0,modifier=Modifier.fillMaxWidth())
+            Slider(
+                value=if(durationMs>0) shownPosition.coerceIn(0L,durationMs).toFloat() else 0f,
+                onValueChange={seeking=true;seekValue=it},
+                onValueChangeFinished={onSeek(seekValue.toLong());seeking=false},
+                valueRange=0f..durationMs.coerceAtLeast(1L).toFloat(),
+                enabled=durationMs>0,
+                modifier=Modifier.fillMaxWidth()
+            )
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(formatTime(positionMs),color=Muted,fontSize=10.sp)
+                Text(formatTime(shownPosition),color=Muted,fontSize=10.sp)
                 Text(formatTime(durationMs),color=Muted,fontSize=10.sp)
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
