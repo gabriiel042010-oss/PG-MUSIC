@@ -461,7 +461,6 @@ private fun FolderScreen(
     Text("As músicas encontradas nessa pasta aparecem na aba Músicas. Se remover a pasta, a biblioteca geral do celular volta a ser usada.", color = Muted, fontSize = 12.sp)
 }
 
-@Composable
 private data class SavedPlaylist(val name: String, val uris: List<String>)
 private fun readPlaylists(prefs: android.content.SharedPreferences): List<SavedPlaylist> {
     val raw = prefs.getString("items", null) ?: return emptyList()
@@ -502,6 +501,7 @@ private fun SettingsScreen(context: android.content.Context) {
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp)); SimpleScreen("Equalizador", "Equalizador de 10 bandas será integrado ao mecanismo de áudio em uma etapa própria.", Icons.Default.Tune)
 }
+@Composable
 private fun SimpleScreen(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
