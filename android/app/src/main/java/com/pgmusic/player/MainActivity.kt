@@ -625,6 +625,8 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     var peakHold by remember { mutableFloatStateOf(0f) }
     var clippedTotal by remember { mutableLongStateOf(0L) }
     var nearLimitTotal by remember { mutableLongStateOf(0L) }
+    var analyzedTotal by remember { mutableLongStateOf(0L) }
+    var confirmReset by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             enabled = prefs.getBoolean("enabled", false)
@@ -634,6 +636,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
                 peakHold = maxOf(peakHold * 0.92f, snapshot.peak)
                 clippedTotal += snapshot.clippedSamples
                 nearLimitTotal += snapshot.nearLimitSamples
+                analyzedTotal += snapshot.totalSamples
             }
             delay(1000)
         }
@@ -652,7 +655,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                when { clipping -> "Amostras acima da escala PCM"; nearLimit -> "Amostras próximas do limite"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; else -> "Aguardando áudio PCM" },
+                when { clipping -> "Amostras acima da escala PCM"; nearLimit -> "Amostras próximas do limite"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; isPlaying -> "Aguardando dados PCM"; else -> "Reprodução pausada" },
                 color = if (clipping) Color(0xFFFF7777) else if (eqRisk) Color(0xFFFFB45C) else Purple,
                 fontWeight = FontWeight.Bold
             )
@@ -674,6 +677,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
             Text("Pico máximo recente: " + "%.2f".format(peakHold * 100f) + "% da escala PCM.", color = Muted, fontSize = 13.sp)
             Text("Amostras próximas do limite desde que abriu esta tela: $nearLimitTotal", color = Muted, fontSize = 13.sp)
             Text("Amostras acima da escala desde que abriu esta tela: $clippedTotal", color = Muted, fontSize = 13.sp)
+            Text("Total de amostras analisadas nesta sessão: $analyzedTotal", color = Muted, fontSize = 13.sp)
             if (snapshot.totalSamples > 0) {
                 val nearPct = snapshot.nearLimitSamples.toDouble() * 100.0 / snapshot.totalSamples
                 Text("Percentual próximo do limite nesta janela: " + "%.4f".format(nearPct) + "%", color = Muted, fontSize = 12.sp)
@@ -688,13 +692,31 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
         }
     }
     Spacer(Modifier.height(10.dp))
-    TextButton(onClick = {
-        AudioDiagnosticMetrics.reset()
-        snapshot = AudioDiagnosticSnapshot(0f, 0f, 0L, 0L, 0L)
-        peakHold = 0f
-        clippedTotal = 0L
-        nearLimitTotal = 0L
-    }) { Text("Zerar relatório", color = Purple) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { confirmReset = true }) { Text("Zerar relatório", color = Purple) }
+        TextButton(onClick = {
+            val report = "PG MUSIC — Relatório de diagnóstico\\nPico recente: %.2f dBFS\\nRMS: %.2f dBFS\\nAmostras próximas do limite: %d\\nAmostras acima de 0 dBFS: %d\\nTotal analisado nesta sessão: %d\\nEqualizador: %s\\n\\nA análise mede PCM no pipeline e não confirma distorção física do alto-falante.".format(
+                peakDb, rmsDb, nearLimitTotal, clippedTotal, analyzedTotal, if (enabled) "ativado" else "desativado"
+            )
+            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "PG MUSIC — Diagnóstico de áudio"); putExtra(Intent.EXTRA_TEXT, report) }
+            context.startActivity(Intent.createChooser(send, "Compartilhar relatório"))
+        }) { Text("Compartilhar relatório", color = Purple) }
+    }
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text("Zerar relatório?") },
+        text = { Text("As métricas acumuladas nesta sessão serão apagadas.") },
+        confirmButton = { TextButton(onClick = {
+            AudioDiagnosticMetrics.reset()
+            snapshot = AudioDiagnosticSnapshot(0f, 0f, 0L, 0L, 0L)
+            peakHold = 0f
+            clippedTotal = 0L
+            nearLimitTotal = 0L
+            analyzedTotal = 0L
+            confirmReset = false
+        }) { Text("Zerar") } },
+        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancelar") } }
+    )
     Text("A medição acompanha PCM processado pelo pipeline do player; formatos em passthrough/offload podem não passar pelo analisador. Clipping digital no sinal não comprova distorção física do alto-falante ou fone.", color = Muted, fontSize = 11.sp)
 }
 
