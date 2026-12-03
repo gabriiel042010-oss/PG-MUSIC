@@ -9,6 +9,7 @@ import org.json.JSONObject
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -53,6 +54,9 @@ class PlaybackService : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             mediaSession?.player?.let { savePlaybackState(it) }
         }
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
     }
     private var equalizer: Equalizer? = null
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
@@ -69,6 +73,8 @@ class PlaybackService : MediaSessionService() {
         }
         val player = ExoPlayer.Builder(this, renderersFactory).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            setHandleAudioBecomingNoisy(true)
+            setWakeMode(C.WAKE_MODE_LOCAL)
         }
         restorePlaybackState(player)
         player.addListener(playbackStateListener)
@@ -118,6 +124,7 @@ class PlaybackService : MediaSessionService() {
             player.shuffleModeEnabled = queuePrefs.getBoolean("shuffle_enabled", false)
             player.repeatMode = queuePrefs.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
                 .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+            player.setPlaybackParameters(PlaybackParameters(queuePrefs.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)))
             player.prepare()
             player.playWhenReady = queuePrefs.getBoolean("was_playing", false)
         }
@@ -143,6 +150,7 @@ class PlaybackService : MediaSessionService() {
                 .putLong("position_ms", player.currentPosition.coerceAtLeast(0L))
                 .putBoolean("shuffle_enabled", player.shuffleModeEnabled)
                 .putInt("repeat_mode", player.repeatMode)
+                .putFloat("playback_speed", player.playbackParameters.speed)
                 .putBoolean("was_playing", player.playWhenReady && player.playbackState != Player.STATE_ENDED)
                 .apply()
         }
