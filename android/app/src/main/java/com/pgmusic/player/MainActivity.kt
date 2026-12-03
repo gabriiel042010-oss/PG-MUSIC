@@ -175,20 +175,21 @@ fun PgMusicApp() {
         if (wasEmpty) { activePlayer.prepare(); activePlayer.play() }
     }
 
-    fun playTrackSequence(selected: List<AudioTrack>) {
+    fun playTrackSequence(selected: List<AudioTrack>, startIndex: Int = 0) {
         val activePlayer = player ?: return
         if (selected.isEmpty()) return
+        val safeStart = startIndex.coerceIn(0, selected.lastIndex)
         val items = selected.map { track ->
             MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
                 androidx.media3.common.MediaMetadata.Builder()
                     .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
             ).build()
         }
-        activePlayer.setMediaItems(items, 0, 0L)
+        activePlayer.setMediaItems(items, safeStart, 0L)
         activePlayer.prepare()
         activePlayer.play()
-        currentIndex = tracks.indexOfFirst { it.uri == selected.first().uri }
-        selectedSong = selected.first().title
+        currentIndex = tracks.indexOfFirst { it.uri == selected[safeStart].uri }
+        selectedSong = selected[safeStart].title
     }
 
     fun startTrack(index: Int) {
@@ -370,8 +371,7 @@ fun PgMusicApp() {
                     )
                     "Playlists" -> PlaylistScreen(
                         tracks = tracks,
-                        onSelect = { track -> startTrack(tracks.indexOf(track)) },
-                        onPlayPlaylist = { selected -> playTrackSequence(selected) },
+                        onPlayPlaylist = { selected, startIndex -> playTrackSequence(selected, startIndex) },
                         onAddToQueue = { selected -> addTracksToQueue(selected) }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
@@ -845,8 +845,7 @@ private fun writePlaylists(prefs: android.content.SharedPreferences, lists: List
 @Composable
 private fun PlaylistScreen(
     tracks: List<AudioTrack>,
-    onSelect: (AudioTrack) -> Unit,
-    onPlayPlaylist: (List<AudioTrack>) -> Unit,
+    onPlayPlaylist: (List<AudioTrack>, Int) -> Unit,
     onAddToQueue: (List<AudioTrack>) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -879,7 +878,7 @@ private fun PlaylistScreen(
                 IconButton(onClick={save(lists.filterNot{it.name==p.name})}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick={onPlayPlaylist(songs)},enabled=songs.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)) {
+                OutlinedButton(onClick={onPlayPlaylist(songs,0)},enabled=songs.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)) {
                     Icon(Icons.Default.PlayArrow,null); Text("Tocar lista",fontSize=11.sp)
                 }
                 OutlinedButton(onClick={onAddToQueue(songs)},enabled=songs.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)) {
@@ -887,7 +886,7 @@ private fun PlaylistScreen(
                 }
             }
             songs.forEach{song->Row(verticalAlignment=Alignment.CenterVertically){
-                TextButton(onClick={onSelect(song)},modifier=Modifier.weight(1f)){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}
+                TextButton(onClick={onPlayPlaylist(songs,songs.indexOf(song))},modifier=Modifier.weight(1f)){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}
                 IconButton(onClick={save(lists.map{pl->if(pl.name==p.name)pl.copy(uris=pl.uris.filterNot{it==song.uri})else pl})}){Icon(Icons.Default.Close,"Remover da playlist",tint=Muted)}
             }}
             if(songs.isEmpty()) Text(if(unavailable>0)"Os arquivos salvos não estão disponíveis na biblioteca atual." else "Use + para adicionar músicas.",color=Muted,fontSize=12.sp)
