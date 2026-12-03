@@ -24,7 +24,7 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Persistência da fila, faixa atual, posição, velocidade e modos de reprodução.
 - Reprodução por serviço Android, sessão de mídia e controles de mídia do sistema.
 - Equalizador de 10 bandas, perfis prontos e controles rápidos de graves, médios e agudos.
-- Controle de volume master do player e volume de mídia do Android.
+- Controle master do volume de mídia do Android na tela inicial.
 - Velocidade de reprodução de 0,75x a 2x.
 - Temporizador de desligamento.
 - Diagnóstico de sinal PCM com pico, RMS e amostras próximas/acima do limite, além de relatório compartilhável.
