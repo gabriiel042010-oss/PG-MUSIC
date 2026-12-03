@@ -1204,7 +1204,7 @@ private fun SettingsScreen(
             Divider(color = Muted.copy(alpha = 0.2f))
             Text("Criado por", color = Muted, fontSize = 11.sp)
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
-            Text("PG MUSIC • versão 0.5.3", color = Muted, fontSize = 10.sp)
+            Text("PG MUSIC • versão 0.5.4", color = Muted, fontSize = 10.sp)
         }
     }
     if (showTerms) AlertDialog(
