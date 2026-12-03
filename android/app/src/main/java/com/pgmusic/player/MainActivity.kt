@@ -223,12 +223,13 @@ fun PgMusicApp() {
                     }
                 }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
-                listOf("Início", "Músicas", "Pastas", "Playlists", "Ajustes").forEach { name ->
+                listOf("Início", "Músicas", "Pastas", "Playlists", "Diagnóstico", "Ajustes").forEach { name ->
                     val icon = when(name) {
                         "Início" -> Icons.Default.Home
                         "Músicas" -> Icons.Default.LibraryMusic
                         "Pastas" -> Icons.Default.Folder
                         "Playlists" -> Icons.Default.QueueMusic
+                        "Diagnóstico" -> Icons.Default.GraphicEq
                         else -> Icons.Default.Settings
                     }
                     NavigationBarItem(selected = tab == name, onClick = { tab = name },
@@ -271,6 +272,7 @@ fun PgMusicApp() {
                         }
                     )
                     "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
+                    "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
                     else -> SettingsScreen(context)
                 }
             }
@@ -515,6 +517,57 @@ private fun EqualizerSettings(context: android.content.Context) {
         TextButton(onClick={for(i in 0 until 10) bands[i]=0f; val e=prefs.edit().putBoolean("enabled",false); for(i in 0 until 10)e.putFloat("band_"+i,0f);e.apply();enabled=false}) { Text("Redefinir equalizador",color=Purple) }
     } }
 }
+@Composable
+private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: Boolean) {
+    val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
+    var bands by remember { mutableStateOf((0 until 10).map { prefs.getFloat("band_" + it, 0f) }) }
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            enabled = prefs.getBoolean("enabled", false)
+            bands = (0 until 10).map { prefs.getFloat("band_" + it, 0f) }
+            refresh++
+            delay(1000)
+        }
+    }
+    val activeBands = if (enabled) bands else List(10) { 0f }
+    val maxBoost = activeBands.maxOrNull() ?: 0f
+    val boosted = activeBands.count { it >= 6f }
+    val risk = maxBoost >= 9f || boosted >= 3
+    Text("Diagnóstico de áudio", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Text("Verificação das configurações atuais do som", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(14.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(if (risk) "Risco elevado de clipping" else "Configuração sem risco elevado identificado", color = if (risk) Color(0xFFFFB45C) else Purple, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Equalizador: " + if (enabled) "ativado" else "desativado", color = Color.White)
+            Text("Maior reforço: +" + "%.1f".format(maxBoost.coerceAtLeast(0f)) + " dB", color = Color.White)
+            Text("Bandas com reforço de 6 dB ou mais: $boosted", color = Color.White)
+            Text("Reprodução: " + if (isPlaying) "em andamento" else "parada", color = Muted, fontSize = 12.sp)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Recomendações", color = Color.White, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            if (risk) {
+                Text("• Reduza os reforços mais altos do equalizador.", color = Muted, fontSize = 13.sp)
+                Text("• Experimente diminuir o volume se perceber aspereza ou estalos.", color = Muted, fontSize = 13.sp)
+                Text("• Prefira cortes em algumas bandas a grandes aumentos em outras.", color = Muted, fontSize = 13.sp)
+            } else {
+                Text("• Evite reforços extremos no equalizador.", color = Muted, fontSize = 13.sp)
+                Text("• Se ouvir distorção, reduza o volume e teste com o equalizador desligado.", color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Text("Limitação desta versão", color = Purple, fontWeight = FontWeight.Bold)
+    Text("Esta tela avalia os ajustes do equalizador. Ainda não mede as amostras PCM nem detecta clipping real durante a reprodução; também não consegue confirmar distorção física no alto-falante.", color = Muted, fontSize = 12.sp)
+}
+
 @Composable
 private fun SimpleScreen(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
