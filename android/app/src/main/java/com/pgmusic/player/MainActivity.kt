@@ -312,7 +312,7 @@ fun PgMusicApp() {
                     "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
-                    else -> SettingsScreen(context)
+                    else -> SettingsScreen(context, player)
                 }
             }
         }
@@ -769,12 +769,48 @@ private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> U
     adding?.let{target->AlertDialog(onDismissRequest={adding=null},title={Text("Adicionar músicas")},text={LazyColumn(Modifier.heightIn(max=400.dp)){items(tracks,key={it.uri}){song->val has=lists.firstOrNull{it.name==target}?.uris?.contains(song.uri)==true;TextButton(enabled=!has,onClick={save(lists.map{p->if(p.name==target&&!p.uris.contains(song.uri))p.copy(uris=p.uris+song.uri)else p})},modifier=Modifier.fillMaxWidth()){Icon(if(has)Icons.Default.Check else Icons.Default.Add,null,tint=Purple);Text(song.title,color=Color.White,maxLines=1)}}}},confirmButton={TextButton(onClick={adding=null}){Text("Concluir")}})}
 }
 @Composable
-private fun SettingsScreen(context: android.content.Context) {
+private fun SettingsScreen(context: android.content.Context, player: MediaController?) {
+    var timerMinutes by remember { mutableIntStateOf(0) }
+    var timerRemaining by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(timerMinutes, player) {
+        if (timerMinutes > 0) {
+            var remaining = timerMinutes * 60L
+            timerRemaining = remaining
+            while (remaining > 0L) {
+                delay(1000L)
+                remaining--
+                timerRemaining = remaining
+            }
+            player?.pause()
+            timerMinutes = 0
+        } else {
+            timerRemaining = 0L
+        }
+    }
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
     var volume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }; val max=remember{audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
     var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){notifications=it}
     Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.height(12.dp))
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Temporizador de desligamento",color=Color.White,fontWeight=FontWeight.SemiBold)
+            Text("Pausa a reprodução automaticamente ao terminar o tempo.",color=Muted,fontSize=12.sp)
+            if (timerMinutes > 0) {
+                Text("Tempo restante: ${formatTime(timerRemaining * 1000L)}",color=Purple,fontWeight=FontWeight.Bold)
+                Text("Programado para ${timerMinutes} minutos",color=Muted,fontSize=11.sp)
+            } else Text("Nenhum temporizador ativo",color=Muted,fontSize=12.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                listOf(15,30,45,60,90,120).forEach { minutes ->
+                    OutlinedButton(onClick={timerMinutes=minutes},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
+                        Text(if(minutes>=60) "${minutes/60}h" else "${minutes}m",fontSize=10.sp)
+                    }
+                }
+            }
+            TextButton(onClick={timerMinutes=0},enabled=timerMinutes>0) { Text("Cancelar temporizador",color=Purple) }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Volume de mídia",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Ajusta o volume geral de áudio do Android.",color=Muted,fontSize=12.sp);Slider(value=volume.coerceIn(0f,max.toFloat()),onValueChange={volume=it;audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,it.toInt(),0)},valueRange=0f..max.toFloat());Text(volume.toInt().toString()+" / "+max,color=Purple,fontSize=12.sp)}}
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp))
