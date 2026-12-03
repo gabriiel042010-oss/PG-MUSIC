@@ -405,7 +405,7 @@ fun PgMusicApp() {
                     onDismissRequest = { showUpdates = false },
                     icon = { Icon(Icons.Default.SystemUpdate, null, tint = Purple) },
                     title = { Text("Atualizações do PG MUSIC") },
-                    text = { Text("Versão instalada: 0.4.0\\n\\nVeja as novidades e versões disponíveis na página oficial do projeto.", color = Muted) },
+                    text = { Text("Versão instalada: 0.5.0\\n\\nVeja as novidades e versões disponíveis na página oficial do projeto.", color = Muted) },
                     confirmButton = {
                         TextButton(onClick = {
                             showUpdates = false
@@ -1140,7 +1140,7 @@ private fun SettingsScreen(
             Divider(color = Muted.copy(alpha = 0.2f))
             Text("Criado por", color = Muted, fontSize = 11.sp)
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
-            Text("PG MUSIC • versão 0.3.0", color = Muted, fontSize = 10.sp)
+            Text("PG MUSIC • versão 0.5.0", color = Muted, fontSize = 10.sp)
         }
     }
     if (showTerms) AlertDialog(
