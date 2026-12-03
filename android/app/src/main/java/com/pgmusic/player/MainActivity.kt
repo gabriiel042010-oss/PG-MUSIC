@@ -71,6 +71,8 @@ fun PgMusicApp() {
     var libraryError by remember { mutableStateOf<String?>(null) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var sleepTimerRemaining by remember { mutableLongStateOf(0L) }
     val latestTracks by rememberUpdatedState(tracks)
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedFolder by remember(context) {
@@ -135,6 +137,22 @@ fun PgMusicApp() {
             if (!isSeeking) positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
             durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
             delay(500)
+        }
+    }
+
+    LaunchedEffect(sleepTimerMinutes, player) {
+        if (sleepTimerMinutes > 0) {
+            var remaining = sleepTimerMinutes * 60L
+            sleepTimerRemaining = remaining
+            while (remaining > 0L) {
+                delay(1000L)
+                remaining--
+                sleepTimerRemaining = remaining
+            }
+            player?.pause()
+            sleepTimerMinutes = 0
+        } else {
+            sleepTimerRemaining = 0L
         }
     }
 
@@ -312,7 +330,7 @@ fun PgMusicApp() {
                     "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
-                    else -> SettingsScreen(context, player)
+                    else -> SettingsScreen(context, sleepTimerMinutes, sleepTimerRemaining) { sleepTimerMinutes = it }
                 }
             }
         }
@@ -769,24 +787,12 @@ private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> U
     adding?.let{target->AlertDialog(onDismissRequest={adding=null},title={Text("Adicionar músicas")},text={LazyColumn(Modifier.heightIn(max=400.dp)){items(tracks,key={it.uri}){song->val has=lists.firstOrNull{it.name==target}?.uris?.contains(song.uri)==true;TextButton(enabled=!has,onClick={save(lists.map{p->if(p.name==target&&!p.uris.contains(song.uri))p.copy(uris=p.uris+song.uri)else p})},modifier=Modifier.fillMaxWidth()){Icon(if(has)Icons.Default.Check else Icons.Default.Add,null,tint=Purple);Text(song.title,color=Color.White,maxLines=1)}}}},confirmButton={TextButton(onClick={adding=null}){Text("Concluir")}})}
 }
 @Composable
-private fun SettingsScreen(context: android.content.Context, player: MediaController?) {
-    var timerMinutes by remember { mutableIntStateOf(0) }
-    var timerRemaining by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(timerMinutes, player) {
-        if (timerMinutes > 0) {
-            var remaining = timerMinutes * 60L
-            timerRemaining = remaining
-            while (remaining > 0L) {
-                delay(1000L)
-                remaining--
-                timerRemaining = remaining
-            }
-            player?.pause()
-            timerMinutes = 0
-        } else {
-            timerRemaining = 0L
-        }
-    }
+private fun SettingsScreen(
+    context: android.content.Context,
+    timerMinutes: Int,
+    timerRemaining: Long,
+    onTimerChange: (Int) -> Unit
+) {
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
     var volume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }; val max=remember{audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
     var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
@@ -802,12 +808,12 @@ private fun SettingsScreen(context: android.content.Context, player: MediaContro
             } else Text("Nenhum temporizador ativo",color=Muted,fontSize=12.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                 listOf(15,30,45,60,90,120).forEach { minutes ->
-                    OutlinedButton(onClick={timerMinutes=minutes},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
+                    OutlinedButton(onClick={onTimerChange(minutes)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
                         Text(if(minutes>=60) "${minutes/60}h" else "${minutes}m",fontSize=10.sp)
                     }
                 }
             }
-            TextButton(onClick={timerMinutes=0},enabled=timerMinutes>0) { Text("Cancelar temporizador",color=Purple) }
+            TextButton(onClick={onTimerChange(0)},enabled=timerMinutes>0) { Text("Cancelar temporizador",color=Purple) }
         }
     }
     Spacer(Modifier.height(12.dp))
