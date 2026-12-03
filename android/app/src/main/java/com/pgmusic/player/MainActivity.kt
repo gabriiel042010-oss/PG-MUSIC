@@ -130,6 +130,11 @@ fun PgMusicApp() {
             }
         }
         activePlayer.addListener(listener)
+        activePlayer.currentMediaItem?.let { item ->
+            val uri = item.localConfiguration?.uri?.toString()
+            currentIndex = latestTracks.indexOfFirst { it.uri == uri }
+            selectedSong = item.mediaMetadata.title?.toString() ?: "Faixa indisponível"
+        }
         onDispose { activePlayer.removeListener(listener) }
     }
     LaunchedEffect(player, isPlaying, currentIndex, isSeeking) {
@@ -204,14 +209,21 @@ fun PgMusicApp() {
         permissionGranted = granted
     }
 
-    LaunchedEffect(permissionGranted, selectedFolder, refreshVersion) {
+    LaunchedEffect(permissionGranted, selectedFolder, refreshVersion, player) {
         if (permissionGranted || selectedFolder != null) {
             isRefreshing = true
             libraryError = null
             try {
                 tracks = loadAudioTracks(context, selectedFolder)
-                currentIndex = -1
-                selectedSong = "Nenhuma música selecionada"
+                val restoredItem = player?.currentMediaItem
+                if (restoredItem != null) {
+                    val restoredUri = restoredItem.localConfiguration?.uri?.toString()
+                    currentIndex = tracks.indexOfFirst { it.uri == restoredUri }
+                    selectedSong = restoredItem.mediaMetadata.title?.toString() ?: "Faixa indisponível"
+                } else {
+                    currentIndex = -1
+                    selectedSong = "Nenhuma música selecionada"
+                }
             } catch (error: Exception) {
                 libraryError = "Não foi possível atualizar a biblioteca. Verifique a permissão da pasta e tente novamente."
             } finally {
@@ -223,17 +235,17 @@ fun PgMusicApp() {
     MaterialTheme(colorScheme = darkColorScheme(primary = Purple, background = Bg, surface = Panel)) {
         Scaffold(containerColor = Bg, bottomBar = {
             Column {
-                if (currentIndex >= 0) {
+                if (player?.currentMediaItem != null) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text(tracks.getOrNull(currentIndex)?.artist ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                                    Text(player?.currentMediaItem?.mediaMetadata?.artist?.toString() ?: tracks.getOrNull(currentIndex)?.artist.orEmpty(), color = Muted, fontSize = 11.sp, maxLines = 1)
                                 }
-                                IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
+                                IconButton(onClick = { player?.seekToPreviousMediaItem(); player?.play() }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
                                 IconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
-                                IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
+                                IconButton(onClick = { player?.seekToNextMediaItem(); player?.play() }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
                                 IconButton(onClick = { tab = "Fila" }) { Icon(Icons.Default.QueueMusic, "Abrir fila", tint = Purple) }
                             }
                             if (durationMs > 0L) {
@@ -309,8 +321,8 @@ fun PgMusicApp() {
                         positionMs = positionMs,
                         durationMs = durationMs,
                         onPlayPause = { if (isPlaying) player?.pause() else player?.play() },
-                        onPrevious = { startTrack(currentIndex - 1) },
-                        onNext = { startTrack(currentIndex + 1) },
+                        onPrevious = { player?.seekToPreviousMediaItem(); player?.play() },
+                        onNext = { player?.seekToNextMediaItem(); player?.play() },
                         onSeek = { player?.seekTo(it) },
                         onLibrary = { tab = "Músicas" }
                     )
