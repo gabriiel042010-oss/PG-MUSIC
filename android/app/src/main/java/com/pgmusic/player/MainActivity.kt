@@ -67,13 +67,33 @@ private fun SplashScreen() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Surface(
                 modifier = Modifier.size(176.dp),
-                shape = androidx.compose.foundation.shape.CircleShape,
-                color = Color(0xFF1D1030),
-                border = androidx.compose.foundation.BorderStroke(2.dp, Purple)
+                shape = RoundedCornerShape(42.dp),
+                color = Color(0xFF171020),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF7040A8)),
+                shadowElevation = 18.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Headphones, contentDescription = "Logo PG MUSIC", tint = Purple, modifier = Modifier.size(104.dp))
-                    Text("PG", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Box(
+                        modifier = Modifier.size(132.dp).background(
+                            Color(0xFF26143D),
+                            androidx.compose.foundation.shape.CircleShape
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.GraphicEq,
+                            contentDescription = "Símbolo PG MUSIC",
+                            tint = Color(0xFFD9B8FF),
+                            modifier = Modifier.size(88.dp)
+                        )
+                    }
+                    Text(
+                        "PG",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 19.dp)
+                    )
                 }
             }
             Spacer(Modifier.height(28.dp))
