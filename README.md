@@ -41,7 +41,7 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - A fila e a reprodução em sequência eliminam URIs repetidos na mesma solicitação.
 - A seleção múltipla da biblioteca é reconciliada quando a biblioteca muda e o comando selecionar todas considera apenas os resultados visíveis.
 - Playlists removem URIs repetidos ao montar a sequência e cada linha reproduz seu índice exato.
-- O medidor identifica explicitamente o pico PCM combinado; os indicadores L/R são visuais espelhados, não uma análise estéreo independente.
+- Os medidores L/R calculam picos PCM independentes por canal quando a saída é estéreo; em áudio mono, os dois indicadores refletem o mesmo canal.
 
 ### Limitações e validação
 
