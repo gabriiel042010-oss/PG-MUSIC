@@ -35,7 +35,7 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Acesso à biblioteca de áudio ou autorização para a pasta escolhida.
 - O equalizador depende dos efeitos de áudio disponíveis no aparelho.
 
-### Revisão técnica v0.6.0
+### Revisão técnica v0.6.1
 
 - A navegação por pastas deixou de consultar os metadados completos de todos os arquivos ao abrir um diretório; usa o nome do arquivo para manter a listagem leve e evitar encerramentos em pastas grandes.
 
@@ -55,4 +55,4 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 
 ## Download do APK Android
 
-O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.6.0`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
+O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.6.1`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
