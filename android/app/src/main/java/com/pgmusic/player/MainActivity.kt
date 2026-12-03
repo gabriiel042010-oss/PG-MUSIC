@@ -260,8 +260,9 @@ fun PgMusicApp() {
 
     fun addTracksToQueue(selected: List<AudioTrack>) {
         val activePlayer = player ?: return
-        if (selected.isEmpty()) return
-        val items = selected.map { track ->
+        val uniqueTracks = selected.distinctBy { it.uri }
+        if (uniqueTracks.isEmpty()) return
+        val items = uniqueTracks.map { track ->
             MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
                 androidx.media3.common.MediaMetadata.Builder()
                     .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
@@ -274,9 +275,10 @@ fun PgMusicApp() {
 
     fun playTrackSequence(selected: List<AudioTrack>, startIndex: Int = 0) {
         val activePlayer = player ?: return
-        if (selected.isEmpty()) return
-        val safeStart = startIndex.coerceIn(0, selected.lastIndex)
-        val items = selected.map { track ->
+        val uniqueTracks = selected.distinctBy { it.uri }
+        if (uniqueTracks.isEmpty()) return
+        val safeStart = startIndex.coerceIn(0, uniqueTracks.lastIndex)
+        val items = uniqueTracks.map { track ->
             MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
                 androidx.media3.common.MediaMetadata.Builder()
                     .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
@@ -285,14 +287,14 @@ fun PgMusicApp() {
         activePlayer.setMediaItems(items, safeStart, 0L)
         activePlayer.prepare()
         activePlayer.play()
-        currentIndex = tracks.indexOfFirst { it.uri == selected[safeStart].uri }
-        selectedSong = selected[safeStart].title
+        currentIndex = tracks.indexOfFirst { it.uri == uniqueTracks[safeStart].uri }
+        selectedSong = uniqueTracks[safeStart].title
     }
 
     fun startTrack(index: Int) {
         val activePlayer = player ?: return
-        if (tracks.isEmpty()) return
-        val safeIndex = ((index % tracks.size) + tracks.size) % tracks.size
+        if (index !in tracks.indices) return
+        val safeIndex = index
         val mediaItems = tracks.map { track ->
             val uri = Uri.parse(track.uri)
             MediaItem.Builder().setUri(uri).setMediaMetadata(
@@ -605,9 +607,9 @@ private fun HomeScreen(
             ) {
                 LedLevelMeter("L", audioLevel)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    Text("NÍVEL DE SINAL", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                    Text("PICO PCM COMBINADO", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                     Text("${(audioLevel * 100f).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text("PICO PCM", color = Muted, fontSize = 8.sp)
+                    Text("LEITURA DO SINAL", color = Muted, fontSize = 8.sp)
                 }
                 LedLevelMeter("R", audioLevel)
             }
@@ -681,6 +683,10 @@ private fun LibraryScreen(
     var ascending by remember { mutableStateOf(sortPrefs.getBoolean("ascending", true)) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(tracks) {
+        val availableUris = tracks.map { it.uri }.toSet()
+        selectedUris = selectedUris.intersect(availableUris)
+    }
     val filteredTracks = remember(tracks, searchQuery) {
         if (searchQuery.isBlank()) tracks
         else tracks.filter { track ->
@@ -748,8 +754,9 @@ private fun LibraryScreen(
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = {
-            selectedUris = if (selectedUris.size == sortedTracks.size) emptySet() else sortedTracks.map { it.uri }.toSet()
-        }) { Text(if (sortedTracks.isNotEmpty() && selectedUris.size == sortedTracks.size) "Desmarcar todas" else "Selecionar todas", color = Purple, fontSize = 11.sp) }
+            val visibleUris = sortedTracks.map { it.uri }.toSet()
+            selectedUris = if (selectedUris.containsAll(visibleUris)) selectedUris - visibleUris else selectedUris + visibleUris
+        }) { Text(if (sortedTracks.isNotEmpty() && selectedUris.containsAll(sortedTracks.map { it.uri })) "Desmarcar todas" else "Selecionar todas", color = Purple, fontSize = 11.sp) }
         Text("${selectedUris.size} selecionada(s)", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.weight(1f))
         Button(onClick = {
@@ -1081,7 +1088,7 @@ private fun PlaylistScreen(
     if(lists.isEmpty()) Text("Você ainda não criou playlists.",color=Muted)
     else if(orderedLists.isEmpty()) Text("Nenhuma playlist corresponde à busca.",color=Muted)
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=18.dp)){ items(orderedLists,key={it.name}){ p ->
-        val songs=p.uris.mapNotNull{u->tracks.firstOrNull{it.uri==u}}
+        val songs=p.uris.distinct().mapNotNull{u->tracks.firstOrNull{it.uri==u}}
         val unavailable=p.uris.size-songs.size
         Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(12.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){
@@ -1101,8 +1108,8 @@ private fun PlaylistScreen(
                     Icon(Icons.Default.QueueMusic,null); Text("Adicionar à fila",fontSize=11.sp)
                 }
             }
-            songs.forEach{song->Row(verticalAlignment=Alignment.CenterVertically){
-                TextButton(onClick={onPlayPlaylist(songs,songs.indexOf(song))},modifier=Modifier.weight(1f)){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}
+            songs.forEachIndexed{songIndex,song->Row(verticalAlignment=Alignment.CenterVertically){
+                TextButton(onClick={onPlayPlaylist(songs,songIndex)},modifier=Modifier.weight(1f)){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}
                 IconButton(onClick={save(lists.map{pl->if(pl.name==p.name)pl.copy(uris=pl.uris.filterNot{it==song.uri})else pl})}){Icon(Icons.Default.Close,"Remover da playlist",tint=Muted)}
             }}
             if(songs.isEmpty()) Text(if(unavailable>0)"Os arquivos salvos não estão disponíveis na biblioteca atual." else "Use + para adicionar músicas.",color=Muted,fontSize=12.sp)
