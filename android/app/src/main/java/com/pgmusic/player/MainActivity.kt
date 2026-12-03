@@ -324,6 +324,9 @@ private fun LibraryScreen(
     onSelect: (AudioTrack) -> Unit
 ) {
     var libraryCategory by remember { mutableStateOf("Músicas") }
+    var sortBy by remember { mutableStateOf("Título") }
+    var ascending by remember { mutableStateOf(true) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
     val filteredTracks = remember(tracks, searchQuery) {
         if (searchQuery.isBlank()) tracks
         else tracks.filter { track ->
@@ -332,6 +335,14 @@ private fun LibraryScreen(
                 track.album.contains(searchQuery, ignoreCase = true) ||
                 track.genre.contains(searchQuery, ignoreCase = true)
         }
+    }
+    val sortedTracks = remember(filteredTracks, sortBy, ascending) {
+        val sorted = when (sortBy) {
+            "Artista" -> filteredTracks.sortedBy { it.artist.lowercase() }
+            "Álbum" -> filteredTracks.sortedBy { it.album.lowercase() }
+            else -> filteredTracks.sortedBy { it.title.lowercase() }
+        }
+        if (ascending) sorted else sorted.reversed()
     }
     Text("Biblioteca", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Músicas encontradas no celular", color = Muted)
@@ -374,6 +385,23 @@ private fun LibraryScreen(
         }
     }
     Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(sortedTracks.size.toString() + " faixas", color = Purple, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { sortMenuExpanded = true }) {
+                Icon(Icons.Default.Sort, contentDescription = "Ordenar", tint = Purple)
+                Text(" " + sortBy, color = Color.White)
+            }
+            DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                listOf("Título", "Artista", "Álbum").forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; sortMenuExpanded = false })
+                }
+            }
+        }
+        IconButton(onClick = { ascending = !ascending }) {
+            Icon(if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, contentDescription = "Inverter ordem", tint = Purple)
+        }
+    }
     if (!permissionGranted) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
@@ -389,22 +417,27 @@ private fun LibraryScreen(
         }
     } else if (tracks.isEmpty()) {
         Text("Nenhuma música encontrada. Adicione arquivos de áudio ao dispositivo e atualize a biblioteca.", color = Muted)
-    } else if (filteredTracks.isEmpty()) {
-        Text("Nenhuma música corresponde a “$searchQuery”.", color = Muted)
+    } else if (sortedTracks.isEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Nenhuma música corresponde a “$searchQuery”.", color = Muted)
+            TextButton(onClick = { onSearchChange("") }) { Text("Limpar busca", color = Purple) }
+        }
     } else {
         val groupedTracks = when (libraryCategory) {
-            "Artistas" -> filteredTracks.groupBy { it.artist.ifBlank { "Artista desconhecido" } }.toSortedMap()
-            "Álbuns" -> filteredTracks.groupBy { it.album.ifBlank { "Álbum desconhecido" } }.toSortedMap()
-            "Gêneros" -> filteredTracks.groupBy { it.genre.ifBlank { "Gênero desconhecido" } }.toSortedMap()
-            else -> mapOf("Todas as músicas" to filteredTracks)
+            "Artistas" -> sortedTracks.groupBy { it.artist.ifBlank { "Artista desconhecido" } }.toSortedMap()
+            "Álbuns" -> sortedTracks.groupBy { it.album.ifBlank { "Álbum desconhecido" } }.toSortedMap()
+            "Gêneros" -> sortedTracks.groupBy { it.genre.ifBlank { "Gênero desconhecido" } }.toSortedMap()
+            else -> mapOf("Todas as músicas" to sortedTracks)
         }
         val visibleCount = groupedTracks.values.sumOf { it.size }
         Text("$visibleCount de ${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
         LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             groupedTracks.forEach { (groupName, groupTracks) ->
                 item(key = "group:$groupName") {
-                    Text(groupName, color = Purple, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(groupName, color = Purple, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(groupTracks.size.toString() + " faixas", color = Muted, fontSize = 11.sp)
+                    }
                 }
                 items(groupTracks, key = { it.uri }) { track ->
                     Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
