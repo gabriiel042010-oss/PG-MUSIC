@@ -499,9 +499,23 @@ private fun SettingsScreen(context: android.content.Context) {
     Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.height(12.dp))
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Volume de mídia",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Ajusta o volume geral de áudio do Android.",color=Muted,fontSize=12.sp);Slider(value=volume.coerceIn(0f,max.toFloat()),onValueChange={volume=it;audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,it.toInt(),0)},valueRange=0f..max.toFloat());Text(volume.toInt().toString()+" / "+max,color=Purple,fontSize=12.sp)}}
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
-    Spacer(Modifier.height(12.dp)); SimpleScreen("Equalizador", "Equalizador de 10 bandas será integrado ao mecanismo de áudio em uma etapa própria.", Icons.Default.Tune)
+    Spacer(Modifier.height(12.dp))
+    EqualizerSettings(context)
 }
 @Composable
+@Composable
+private fun EqualizerSettings(context: android.content.Context) {
+    val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
+    var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
+    val bands = remember { mutableStateListOf<Float>().apply { repeat(10) { add(prefs.getFloat("band_" + it, 0f)) } } }
+    val labels = listOf("31 Hz","62 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz")
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Equalizador de 10 bandas",color=Color.White,fontWeight=FontWeight.Bold); Text("Ajuste de graves, médios e agudos",color=Muted,fontSize=12.sp) }; Switch(checked=enabled,onCheckedChange={enabled=it;prefs.edit().putBoolean("enabled",it).apply()}) }
+        labels.forEachIndexed { i,label -> Row(verticalAlignment=Alignment.CenterVertically) { Text(label,color=Muted,fontSize=11.sp,modifier=Modifier.width(48.dp)); Slider(value=bands[i],onValueChange={v->bands[i]=v;prefs.edit().putFloat("band_"+i,v).apply()},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.weight(1f)); Text((if(bands[i]>0) "+" else "")+bands[i].toInt()+" dB",color=Purple,fontSize=10.sp,modifier=Modifier.width(42.dp)) } }
+        Text("O número de bandas físicas pode variar conforme o aparelho.",color=Muted,fontSize=11.sp)
+        TextButton(onClick={for(i in 0 until 10) bands[i]=0f; val e=prefs.edit().putBoolean("enabled",false); for(i in 0 until 10)e.putFloat("band_"+i,0f);e.apply();enabled=false}) { Text("Redefinir equalizador",color=Purple) }
+    } }
+}
 private fun SimpleScreen(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
