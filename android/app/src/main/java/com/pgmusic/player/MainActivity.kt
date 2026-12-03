@@ -1612,24 +1612,48 @@ private suspend fun loadAudioTracks(
         val audioCollections = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.getExternalVolumeNames(context).map { MediaStore.Audio.Media.getContentUri(it) }
         } else listOf(collection)
+        var failedCollections = 0
         audioCollections.forEach { audioCollection ->
-            runCatching {
-                context.contentResolver.query(audioCollection, projection, null, null,
-                    "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                val mediaUri = Uri.withAppendedPath(audioCollection, id.toString())
-                val metadata = readAudioMetadata(context, mediaUri, cursor.getString(titleCol) ?: "Faixa sem título",
-                    cursor.getString(artistCol) ?: "Artista desconhecido",
-                    cursor.getString(albumCol) ?: "Álbum desconhecido")
-                found.add(AudioTrack(mediaUri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
+            val succeeded = runCatching {
+                val cursor = context.contentResolver.query(
+                    audioCollection,
+                    projection,
+                    null,
+                    null,
+                    "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+                ) ?: throw IllegalStateException("O provedor de mídia não retornou a biblioteca.")
+                cursor.use {
+                    val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                    while (it.moveToNext()) {
+                        val id = it.getLong(idCol)
+                        val mediaUri = Uri.withAppendedPath(audioCollection, id.toString())
+                        val metadata = readAudioMetadata(
+                            context,
+                            mediaUri,
+                            it.getString(titleCol)?.takeIf(String::isNotBlank) ?: "Faixa sem título",
+                            it.getString(artistCol)?.takeIf(String::isNotBlank) ?: "Artista desconhecido",
+                            it.getString(albumCol)?.takeIf(String::isNotBlank) ?: "Álbum desconhecido"
+                        )
+                        found.add(
+                            AudioTrack(
+                                mediaUri.toString(),
+                                metadata.first,
+                                metadata.second,
+                                metadata.third,
+                                metadata.fourth,
+                                metadata.fifth
+                            )
+                        )
+                    }
                 }
-            }
+            }.isSuccess
+            if (!succeeded) failedCollections++
         }
+        if (audioCollections.isNotEmpty() && failedCollections == audioCollections.size) {
+            throw IllegalStateException("Não foi possível consultar a biblioteca de áudio do Android.")
         }
     } else {
         val root = DocumentFile.fromTreeUri(context, folderUri)
