@@ -44,7 +44,7 @@ private val Panel = Color(0xFF171720)
 private val Purple = Color(0xFFAA72FF)
 private val Muted = Color(0xFFAAA5B8)
 
-data class AudioTrack(val uri: String, val title: String, val artist: String, val album: String)
+data class AudioTrack(val uri: String, val title: String, val artist: String, val album: String, val genre: String = "Gênero desconhecido")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -327,7 +327,8 @@ private fun LibraryScreen(
         else tracks.filter { track ->
             track.title.contains(searchQuery, ignoreCase = true) ||
                 track.artist.contains(searchQuery, ignoreCase = true) ||
-                track.album.contains(searchQuery, ignoreCase = true)
+                track.album.contains(searchQuery, ignoreCase = true) ||
+                track.genre.contains(searchQuery, ignoreCase = true)
         }
     }
     Text("Biblioteca", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -358,7 +359,7 @@ private fun LibraryScreen(
     )
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Músicas", "Artistas", "Álbuns").forEach { category ->
+        listOf("Músicas", "Artistas", "Álbuns", "Gêneros").forEach { category ->
             FilterChip(
                 selected = libraryCategory == category,
                 onClick = { libraryCategory = category },
@@ -392,6 +393,7 @@ private fun LibraryScreen(
         val groupedTracks = when (libraryCategory) {
             "Artistas" -> filteredTracks.groupBy { it.artist.ifBlank { "Artista desconhecido" } }.toSortedMap()
             "Álbuns" -> filteredTracks.groupBy { it.album.ifBlank { "Álbum desconhecido" } }.toSortedMap()
+            "Gêneros" -> filteredTracks.groupBy { it.genre.ifBlank { "Gênero desconhecido" } }.toSortedMap()
             else -> mapOf("Todas as músicas" to filteredTracks)
         }
         val visibleCount = groupedTracks.values.sumOf { it.size }
@@ -409,7 +411,7 @@ private fun LibraryScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(if (libraryCategory == "Álbuns") track.artist else track.album, color = Muted, fontSize = 12.sp, maxLines = 1)
+                                Text(when (libraryCategory) { "Álbuns" -> track.artist; "Gêneros" -> track.artist + " • " + track.album; else -> track.album }, color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
                             Icon(Icons.Default.PlayArrow, null, tint = Muted)
                         }
@@ -500,11 +502,21 @@ private suspend fun loadAudioTracks(
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
                 val uri = Uri.withAppendedPath(collection, id.toString())
+                var genre = "Gênero desconhecido"
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: genre
+                } catch (_: Exception) {
+                } finally {
+                    runCatching { retriever.release() }
+                }
                 found.add(AudioTrack(
                     uri.toString(),
                     cursor.getString(titleCol) ?: "Faixa sem título",
                     cursor.getString(artistCol) ?: "Artista desconhecido",
-                    cursor.getString(albumCol) ?: "Álbum desconhecido"
+                    cursor.getString(albumCol) ?: "Álbum desconhecido",
+                    genre
                 ))
             }
         }
@@ -544,16 +556,18 @@ private fun collectAudioDocuments(
                 var title = name.substringBeforeLast('.').ifBlank { name }
                 var artist = "Artista desconhecido"
                 var album = "Álbum desconhecido"
+                var genre = "Gênero desconhecido"
                 try {
                     retriever.setDataSource(context, fileUri)
                     title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: title
                     artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: artist
                     album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: album
+                    genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: genre
                 } catch (_: Exception) {
                 } finally {
                     runCatching { retriever.release() }
                 }
-                output.add(AudioTrack(fileUri.toString(), title, artist, album))
+                output.add(AudioTrack(fileUri.toString(), title, artist, album, genre))
             }
         }
     }
