@@ -776,7 +776,7 @@ private fun FolderScreen(
                             Icon(Icons.Default.MusicNote, null, tint = Purple)
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, color = Color.White, maxLines = 1)
-                                Text(track.artist + " • " + track.album, color = Muted, fontSize = 10.sp, maxLines = 1)
+                                Text(track.artist + " • " + track.album + if (track.durationMs > 0L) " • " + formatTime(track.durationMs) else "", color = Muted, fontSize = 10.sp, maxLines = 1)
                             }
                         }
                     }
