@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -755,7 +756,7 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
         Text("Limpar fila")
     }
     Spacer(Modifier.height(8.dp))
-    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
         item { Text("TOCANDO E A SEGUIR", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         if (queue.isEmpty()) {
             item {
