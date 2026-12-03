@@ -903,6 +903,7 @@ private fun PlaylistScreen(
     var adding by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var renameValidationMessage by remember { mutableStateOf<String?>(null) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
     var playlistSearch by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
@@ -926,7 +927,7 @@ private fun PlaylistScreen(
                 if(unavailable>0) Text("$unavailable arquivos não encontrados",color=Color(0xFFFFB45C),fontSize=11.sp)
             }
                 IconButton(onClick={adding=p.name}){Icon(Icons.Default.Add,"Adicionar",tint=Purple)}
-                IconButton(onClick={renameText=p.name;renaming=p.name}){Icon(Icons.Default.Edit,"Renomear",tint=Purple)}
+                IconButton(onClick={renameText=p.name;renameValidationMessage=null;renaming=p.name}){Icon(Icons.Default.Edit,"Renomear",tint=Purple)}
                 IconButton(onClick={deleteTarget=p.name}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -951,10 +952,16 @@ private fun PlaylistScreen(
         val n=name.trim()
         when { n.isEmpty()->validationMessage="Digite um nome para a playlist."; lists.any{it.name.equals(n,true)}->validationMessage="Já existe uma playlist com esse nome."; else->{save(lists+SavedPlaylist(n,emptyList()));name="";creating=false;validationMessage=null} }
     }){Text("Criar")}},dismissButton={TextButton(onClick={creating=false;validationMessage=null}){Text("Cancelar")}})
-    renaming?.let{oldName->AlertDialog(onDismissRequest={renaming=null},title={Text("Renomear playlist")},text={OutlinedTextField(value=renameText,onValueChange={renameText=it},label={Text("Novo nome")},singleLine=true)},confirmButton={TextButton(onClick={
+    renaming?.let{oldName->AlertDialog(onDismissRequest={renaming=null},title={Text("Renomear playlist")},text={Column {
+        OutlinedTextField(value=renameText,onValueChange={renameText=it;renameValidationMessage=null},label={Text("Novo nome")},singleLine=true)
+        renameValidationMessage?.let{Text(it,color=Color(0xFFFFB45C),fontSize=12.sp)}
+    }},confirmButton={TextButton(onClick={
         val n=renameText.trim()
-        if(n.isNotEmpty()&&lists.none{it.name.equals(n,true)&&it.name!=oldName})save(lists.map{if(it.name==oldName)it.copy(name=n)else it})
-        renaming=null
+        when {
+            n.isEmpty() -> renameValidationMessage="Digite um nome para a playlist."
+            lists.any{it.name.equals(n,true)&&it.name!=oldName} -> renameValidationMessage="Já existe uma playlist com esse nome."
+            else -> { save(lists.map{if(it.name==oldName)it.copy(name=n)else it}); renaming=null }
+        }
     }){Text("Salvar")}},dismissButton={TextButton(onClick={renaming=null}){Text("Cancelar")}})}
     deleteTarget?.let { target ->
         AlertDialog(onDismissRequest={deleteTarget=null},title={Text("Excluir playlist?")},text={Text("A playlist \"$target\" será removida. Os arquivos de música não serão apagados.")},confirmButton={TextButton(onClick={save(lists.filterNot{it.name==target});deleteTarget=null}){Text("Excluir")}},dismissButton={TextButton(onClick={deleteTarget=null}){Text("Cancelar")}})
