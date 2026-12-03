@@ -170,16 +170,16 @@ fun PgMusicApp() {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
                 .edit().putString("music_folder_uri", uri.toString()).apply()
             selectedFolder = uri
         }
     }
+    val audioManager = remember(context) { context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
+    val systemVolumeMax = remember(audioManager) { audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var systemVolume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
     var player by remember { mutableStateOf<MediaController?>(null) }
     val sessionToken = remember(context) {
         SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -431,6 +431,13 @@ fun PgMusicApp() {
                         onPrevious = { player?.seekToPreviousMediaItem(); player?.play() },
                         onNext = { player?.seekToNextMediaItem(); player?.play() },
                         onSeek = { player?.seekTo(it) },
+                        systemVolume = systemVolume,
+                        systemVolumeMax = systemVolumeMax,
+                        onSystemVolumeChange = { value ->
+                            val target = value.toInt().coerceIn(0, systemVolumeMax)
+                            systemVolume = target.toFloat()
+                            runCatching { audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) }
+                        },
                         onLibrary = { tab = "Músicas" }
                     )
                     "Músicas" -> LibraryScreen(
@@ -449,12 +456,12 @@ fun PgMusicApp() {
                         selectedFolder = selectedFolder,
                         refreshVersion = refreshVersion,
                         onRefresh = { refreshVersion++ },
-                        onSelectTrack = { track -> startTrack(tracks.indexOf(track)) },
+                        onSelectTrack = { folderTracks, index -> playTrackSequence(folderTracks, index) },
                         onAddTracksToQueue = { selected -> addTracksToQueue(selected) },
                         onChooseFolder = { folderPicker.launch(selectedFolder) },
                         onClearFolder = {
                             selectedFolder?.let { uri ->
-                                runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                                runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                             }
                             context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
                                 .edit().remove("music_folder_uri").apply()
@@ -493,6 +500,9 @@ private fun HomeScreen(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
+    systemVolume: Float,
+    systemVolumeMax: Int,
+    onSystemVolumeChange: (Float) -> Unit,
     onLibrary: () -> Unit
 ) {
     var seeking by remember { mutableStateOf(false) }
@@ -532,6 +542,26 @@ private fun HomeScreen(
                     Icon(if(isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,null,modifier=Modifier.size(36.dp))
                 }
                 IconButton(onClick=onNext) { Icon(Icons.Default.SkipNext,null,tint=Color.White,modifier=Modifier.size(34.dp)) }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.VolumeUp, null, tint = Purple, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("VOLUME GERAL", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Volume de mídia do celular", color = Muted, fontSize = 11.sp)
+                }
+                Text("${(systemVolume / systemVolumeMax * 100f).toInt()}%", color = Purple, fontWeight = FontWeight.Bold)
+            }
+            Slider(value = systemVolume.coerceIn(0f, systemVolumeMax.toFloat()), onValueChange = onSystemVolumeChange,
+                valueRange = 0f..systemVolumeMax.toFloat(), steps = (systemVolumeMax - 1).coerceAtLeast(0), modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("MUDO", color = Muted, fontSize = 9.sp)
+                Text("MÁXIMO", color = Muted, fontSize = 9.sp)
             }
         }
     }
@@ -774,7 +804,7 @@ private fun FolderScreen(
     selectedFolder: Uri?,
     refreshVersion: Int,
     onRefresh: () -> Unit,
-    onSelectTrack: (AudioTrack) -> Unit,
+    onSelectTrack: (List<AudioTrack>, Int) -> Unit,
     onAddTracksToQueue: (List<AudioTrack>) -> Unit,
     onChooseFolder: () -> Unit,
     onClearFolder: () -> Unit
@@ -889,7 +919,7 @@ private fun FolderScreen(
             }
             Text("${selectedFolderUris.size} selecionada(s) • ${visibleFolderTracks.size} visível(is)",color=Muted,fontSize=11.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick={onSelectTrack(visibleFolderTracks.first())},enabled=visibleFolderTracks.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
+                OutlinedButton(onClick={onSelectTrack(visibleFolderTracks, 0)},enabled=visibleFolderTracks.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
                     Icon(Icons.Default.PlayArrow,null); Text("Tocar primeira",fontSize=10.sp)
                 }
                 OutlinedButton(onClick={onAddTracksToQueue(visibleFolderTracks)},enabled=visibleFolderTracks.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)) {
@@ -903,12 +933,12 @@ private fun FolderScreen(
                 TextButton(onClick={selectedFolderUris=emptySet()},enabled=selectedFolderUris.isNotEmpty()) { Text("Limpar seleção",color=Muted,fontSize=10.sp) }
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp)) {
-                items(visibleFolderTracks, key = { it.uri }) { track ->
+                itemsIndexed(visibleFolderTracks, key = { _, track -> track.uri }) { index, track ->
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                         Checkbox(checked=track.uri in selectedFolderUris,onCheckedChange={checked->
                             selectedFolderUris=if(checked) selectedFolderUris+track.uri else selectedFolderUris-track.uri
                         },colors=CheckboxDefaults.colors(checkedColor=Purple,uncheckedColor=Muted))
-                        TextButton(onClick = { onSelectTrack(track) }, modifier = Modifier.weight(1f)) {
+                        TextButton(onClick = { onSelectTrack(visibleFolderTracks, index) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.MusicNote, null, tint = Purple)
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, color = Color.White, maxLines = 1)
@@ -1045,10 +1075,7 @@ private fun SettingsScreen(
     onTimerChange: (Int) -> Unit
 ) {
     var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
-    var masterVolume by remember(player) { mutableFloatStateOf(player?.volume ?: 1f) }
-    val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-    var volume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }; val max=remember{audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
-    var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
+     var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){notifications=it}
     Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.height(12.dp))
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
@@ -1090,44 +1117,6 @@ private fun SettingsScreen(
         }
     }
     Spacer(Modifier.height(12.dp))
-    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("MESA DE SOM",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=2.sp)
-                    Text("Controle geral de volume",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
-                }
-                Icon(Icons.Default.Tune,null,tint=Purple,modifier=Modifier.size(25.dp))
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text("PG MASTER",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                    Box(Modifier.width(58.dp).height(142.dp),contentAlignment=Alignment.Center) {
-                        Slider(value=masterVolume.coerceIn(0f,1f),onValueChange={masterVolume=it;player?.volume=it},valueRange=0f..1f,modifier=Modifier.width(132.dp).height(34.dp).rotate(270f))
-                    }
-                    Text("${(masterVolume*100).toInt()}%",color=Purple,fontWeight=FontWeight.Bold,fontSize=13.sp)
-                    Text("PLAYER",color=Muted,fontSize=9.sp)
-                }
-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text("VOLUME DO SISTEMA",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                    Box(Modifier.width(58.dp).height(142.dp),contentAlignment=Alignment.Center) {
-                        Slider(value=volume.coerceIn(0f,max.toFloat()),onValueChange={volume=it;audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,it.toInt(),0)},valueRange=0f..max.toFloat(),modifier=Modifier.width(132.dp).height(34.dp).rotate(270f))
-                    }
-                    Text("${(volume.toInt()*100/max)}%",color=Purple,fontWeight=FontWeight.Bold,fontSize=13.sp)
-                    Text("ANDROID",color=Muted,fontSize=9.sp)
-                }
-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text("SAÍDA",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
-                    IconButton(onClick={masterVolume=if(masterVolume>0f) 0f else 1f;player?.volume=masterVolume}) {
-                        Icon(if(masterVolume<=0f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,null,tint=Purple,modifier=Modifier.size(34.dp))
-                    }
-                    Text(if(masterVolume<=0f) "MUDO" else "ATIVO",color=Muted,fontSize=9.sp)
-                }
-            }
-            Text("Ajuste independente do player e do volume de mídia do Android.",color=Muted,fontSize=11.sp)
-        }
-    }
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp))
     EqualizerSettings(context)
@@ -1548,22 +1537,25 @@ private suspend fun loadAudioTracks(
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM
         )
-        context.contentResolver.query(
-            collection, projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
-            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-        )?.use { cursor ->
+        val audioCollections = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.getExternalVolumeNames(context).map { MediaStore.Audio.Media.getContentUri(it) }
+        } else listOf(collection)
+        audioCollections.forEach { audioCollection ->
+            runCatching {
+                context.contentResolver.query(audioCollection, projection, null, null,
+                    "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC")?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val mediaUri = Uri.withAppendedPath(collection, id.toString())
+                val mediaUri = Uri.withAppendedPath(audioCollection, id.toString())
                 val metadata = readAudioMetadata(context, mediaUri, cursor.getString(titleCol) ?: "Faixa sem título",
                     cursor.getString(artistCol) ?: "Artista desconhecido",
                     cursor.getString(albumCol) ?: "Álbum desconhecido")
                 found.add(AudioTrack(mediaUri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
+                }
             }
         }
     } else {
