@@ -27,7 +27,11 @@ class PlaybackService : MediaSessionService() {
     private val saveStateRunnable = object : Runnable {
         override fun run() {
             val activePlayer = mediaSession?.player
-            if (activePlayer != null) savePlaybackState(activePlayer)
+            if (activePlayer != null) {
+                val sessionId = activePlayer.audioSessionId
+                if (sessionId > 0 && sessionId != attachedEqualizerSessionId) attachEqualizer(sessionId)
+                savePlaybackState(activePlayer)
+            }
             stateHandler.postDelayed(this, if (activePlayer?.isPlaying == true) 5000L else 15000L)
         }
     }
@@ -57,8 +61,12 @@ class PlaybackService : MediaSessionService() {
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             mediaSession?.player?.let { savePlaybackState(it) }
         }
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (audioSessionId > 0) attachEqualizer(audioSessionId)
+        }
     }
     private var equalizer: Equalizer? = null
+    private var attachedEqualizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
     private val eqListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyEqualizerSettings() }
     override fun onCreate() {
@@ -86,6 +94,7 @@ class PlaybackService : MediaSessionService() {
     private fun attachEqualizer(sessionId: Int) {
         runCatching { equalizer?.release() }
         equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()
+        attachedEqualizerSessionId = if (equalizer != null) sessionId else C.AUDIO_SESSION_ID_UNSET
         applyEqualizerSettings()
     }
     private fun applyEqualizerSettings() {
@@ -169,7 +178,7 @@ class PlaybackService : MediaSessionService() {
             it.removeListener(playbackStateListener)
         }
         eqPrefs.unregisterOnSharedPreferenceChangeListener(eqListener)
-        runCatching { equalizer?.release() }; equalizer=null
+        runCatching { equalizer?.release() }; equalizer=null; attachedEqualizerSessionId=C.AUDIO_SESSION_ID_UNSET
         mediaSession?.run { val p=player; release(); p.release() }; mediaSession=null
         super.onDestroy()
     }
