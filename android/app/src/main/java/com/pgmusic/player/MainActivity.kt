@@ -376,7 +376,12 @@ fun PgMusicApp() {
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
-                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { sleepTimerMinutes = it }
+                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { minutes ->
+                        sleepTimerMinutes = minutes
+                        context.startService(Intent(context, PlaybackService::class.java)
+                            .setAction("com.pgmusic.player.SET_SLEEP_TIMER")
+                            .putExtra("minutes", minutes))
+                    }
                 }
             }
         }

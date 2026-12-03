@@ -24,6 +24,7 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val queuePrefs by lazy { getSharedPreferences("pg_music_playback", MODE_PRIVATE) }
     private val stateHandler = Handler(Looper.getMainLooper())
+    private var sleepTimerRunnable: Runnable? = null
     private val saveStateRunnable = object : Runnable {
         override fun run() {
             val activePlayer = mediaSession?.player
@@ -87,6 +88,7 @@ class PlaybackService : MediaSessionService() {
         restorePlaybackState(player)
         player.addListener(playbackStateListener)
         mediaSession = MediaSession.Builder(this, player).build()
+        restoreSleepTimer()
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
         stateHandler.postDelayed(saveStateRunnable, 5000L)
         if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
@@ -111,6 +113,49 @@ class PlaybackService : MediaSessionService() {
             effect.setEnabled(eqPrefs.getBoolean("enabled",false))
         }
     }
+    private fun scheduleSleepTimer(minutes: Int) {
+        sleepTimerRunnable?.let(stateHandler::removeCallbacks)
+        sleepTimerRunnable = null
+        if (minutes <= 0) {
+            queuePrefs.edit().remove("sleep_deadline_ms").apply()
+            return
+        }
+        val deadline = System.currentTimeMillis() + minutes * 60_000L
+        queuePrefs.edit().putLong("sleep_deadline_ms", deadline).apply()
+        val task = Runnable {
+            mediaSession?.player?.pause()
+            queuePrefs.edit().remove("sleep_deadline_ms").apply()
+            sleepTimerRunnable = null
+        }
+        sleepTimerRunnable = task
+        stateHandler.postDelayed(task, minutes * 60_000L)
+    }
+
+    private fun restoreSleepTimer() {
+        val deadline = queuePrefs.getLong("sleep_deadline_ms", 0L)
+        if (deadline <= 0L) return
+        val remaining = deadline - System.currentTimeMillis()
+        if (remaining <= 0L) {
+            mediaSession?.player?.pause()
+            queuePrefs.edit().remove("sleep_deadline_ms").apply()
+        } else {
+            val task = Runnable {
+                mediaSession?.player?.pause()
+                queuePrefs.edit().remove("sleep_deadline_ms").apply()
+                sleepTimerRunnable = null
+            }
+            sleepTimerRunnable = task
+            stateHandler.postDelayed(task, remaining)
+        }
+    }
+
+    override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == "com.pgmusic.player.SET_SLEEP_TIMER") {
+            scheduleSleepTimer(intent.getIntExtra("minutes", 0))
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     private fun restorePlaybackState(player: ExoPlayer) {
         val raw = queuePrefs.getString("queue_json", null) ?: return
         runCatching {
@@ -173,6 +218,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
     override fun onDestroy() {
         stateHandler.removeCallbacks(saveStateRunnable)
+        sleepTimerRunnable?.let(stateHandler::removeCallbacks)
+        sleepTimerRunnable = null
         mediaSession?.player?.let {
             savePlaybackState(it)
             it.removeListener(playbackStateListener)
