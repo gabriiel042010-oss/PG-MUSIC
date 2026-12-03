@@ -1,0 +1,70 @@
+package com.pgmusic.player
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+data class AudioDiagnosticSnapshot(
+    val peak: Float,
+    val rms: Float,
+    val clippedSamples: Long,
+    val totalSamples: Long
+)
+
+object AudioDiagnosticMetrics {
+    private val peakBits = AtomicLong(java.lang.Float.floatToRawIntBits(0f).toLong())
+    private val squareSum = AtomicLong(0L)
+    private val sampleCount = AtomicLong(0L)
+    private val clippedCount = AtomicLong(0L)
+
+    fun record(sample: Float) {
+        val magnitude = abs(sample).coerceAtMost(4f)
+        val bits = java.lang.Float.floatToRawIntBits(magnitude).toLong()
+        while (true) {
+            val old = peakBits.get()
+            if (java.lang.Float.intBitsToFloat(old.toInt()) >= magnitude || peakBits.compareAndSet(old, bits)) break
+        }
+        squareSum.addAndGet((magnitude * magnitude * 1_000_000_000.0).toLong())
+        sampleCount.incrementAndGet()
+        if (abs(sample) >= 0.999f) clippedCount.incrementAndGet()
+    }
+
+    fun takeSnapshot(): AudioDiagnosticSnapshot {
+        val count = sampleCount.getAndSet(0L)
+        val sum = squareSum.getAndSet(0L)
+        val clipped = clippedCount.getAndSet(0L)
+        val peak = java.lang.Float.intBitsToFloat(peakBits.getAndSet(java.lang.Float.floatToRawIntBits(0f).toLong()).toInt())
+        val rms = if (count > 0) sqrt(sum.toDouble() / 1_000_000_000.0 / count).toFloat() else 0f
+        return AudioDiagnosticSnapshot(peak, rms, clipped, count)
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+class AudioDiagnosticsProcessor : BaseAudioProcessor() {
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val size = inputBuffer.remaining()
+        if (size == 0) return
+        val view = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            while (view.remaining() >= 4) AudioDiagnosticMetrics.record(view.float)
+        } else if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
+            while (view.remaining() >= 2) AudioDiagnosticMetrics.record(view.short / 32768f)
+        }
+        val output = replaceOutputBuffer(size)
+        output.put(inputBuffer)
+        output.flip()
+    }
+}

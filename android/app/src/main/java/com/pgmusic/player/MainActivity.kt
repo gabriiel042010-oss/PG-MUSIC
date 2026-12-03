@@ -522,50 +522,65 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var bands by remember { mutableStateOf((0 until 10).map { prefs.getFloat("band_" + it, 0f) }) }
-    var refresh by remember { mutableIntStateOf(0) }
+    var snapshot by remember { mutableStateOf(AudioDiagnosticSnapshot(0f, 0f, 0L, 0L)) }
+    var peakHold by remember { mutableFloatStateOf(0f) }
+    var clippedTotal by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
             enabled = prefs.getBoolean("enabled", false)
             bands = (0 until 10).map { prefs.getFloat("band_" + it, 0f) }
-            refresh++
+            if (isPlaying) {
+                snapshot = AudioDiagnosticMetrics.takeSnapshot()
+                peakHold = maxOf(peakHold * 0.92f, snapshot.peak)
+                clippedTotal += snapshot.clippedSamples
+            }
             delay(1000)
         }
     }
     val activeBands = if (enabled) bands else List(10) { 0f }
     val maxBoost = activeBands.maxOrNull() ?: 0f
     val boosted = activeBands.count { it >= 6f }
-    val risk = maxBoost >= 9f || boosted >= 3
+    val peakDb = if (snapshot.peak > 0f) 20.0 * kotlin.math.log10(snapshot.peak.toDouble()) else -60.0
+    val rmsDb = if (snapshot.rms > 0f) 20.0 * kotlin.math.log10(snapshot.rms.toDouble()) else -60.0
+    val clipping = snapshot.clippedSamples > 0
+    val eqRisk = maxBoost >= 9f || boosted >= 3
     Text("Diagnóstico de áudio", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Text("Verificação das configurações atuais do som", color = Muted, fontSize = 13.sp)
+    Text("Medição do sinal PCM durante a reprodução", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(14.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(if (risk) "Risco elevado de clipping" else "Configuração sem risco elevado identificado", color = if (risk) Color(0xFFFFB45C) else Purple, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text("Equalizador: " + if (enabled) "ativado" else "desativado", color = Color.White)
-            Text("Maior reforço: +" + "%.1f".format(maxBoost.coerceAtLeast(0f)) + " dB", color = Color.White)
-            Text("Bandas com reforço de 6 dB ou mais: $boosted", color = Color.White)
-            Text("Reprodução: " + if (isPlaying) "em andamento" else "parada", color = Muted, fontSize = 12.sp)
+            Text(
+                when { clipping -> "Clipping digital detectado"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; else -> "Aguardando áudio PCM" },
+                color = if (clipping) Color(0xFFFF7777) else if (eqRisk) Color(0xFFFFB45C) else Purple,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("Pico: " + "%.1f".format(peakDb) + " dBFS", color = Color.White)
+            LinearProgressIndicator(progress = { peakHold.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Purple)
+            Text("Nível RMS: " + "%.1f".format(rmsDb) + " dBFS", color = Color.White)
+            Text("Amostras próximas do limite nesta janela: " + snapshot.clippedSamples, color = Muted, fontSize = 12.sp)
+            Text("Amostras analisadas: " + snapshot.totalSamples, color = Muted, fontSize = 12.sp)
+            Text("Equalizador: " + if (enabled) "ativado" else "desativado", color = Muted, fontSize = 12.sp)
         }
     }
     Spacer(Modifier.height(12.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Recomendações", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Relatório e recomendações", color = Color.White, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            if (risk) {
-                Text("• Reduza os reforços mais altos do equalizador.", color = Muted, fontSize = 13.sp)
-                Text("• Experimente diminuir o volume se perceber aspereza ou estalos.", color = Muted, fontSize = 13.sp)
-                Text("• Prefira cortes em algumas bandas a grandes aumentos em outras.", color = Muted, fontSize = 13.sp)
+            Text("Pico máximo recente: " + "%.2f".format(peakHold * 100f) + "% da escala PCM.", color = Muted, fontSize = 13.sp)
+            Text("Amostras próximas do limite desde que abriu esta tela: $clippedTotal", color = Muted, fontSize = 13.sp)
+            if (clipping || eqRisk) {
+                Text("• Reduza os reforços do equalizador e teste novamente.", color = Muted, fontSize = 13.sp)
+                Text("• Se houver aspereza ou estalos, reduza o volume de saída.", color = Muted, fontSize = 13.sp)
             } else {
-                Text("• Evite reforços extremos no equalizador.", color = Muted, fontSize = 13.sp)
-                Text("• Se ouvir distorção, reduza o volume e teste com o equalizador desligado.", color = Muted, fontSize = 13.sp)
+                Text("• Não foram observadas amostras próximas do limite nesta janela.", color = Muted, fontSize = 13.sp)
+                Text("• Evite grandes reforços de ganho para preservar margem de pico.", color = Muted, fontSize = 13.sp)
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
-    Text("Limitação desta versão", color = Purple, fontWeight = FontWeight.Bold)
-    Text("Esta tela avalia os ajustes do equalizador. Ainda não mede as amostras PCM nem detecta clipping real durante a reprodução; também não consegue confirmar distorção física no alto-falante.", color = Muted, fontSize = 12.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("A medição acompanha PCM processado pelo pipeline do player; formatos em passthrough/offload podem não passar pelo analisador. Clipping digital no sinal não comprova distorção física do alto-falante ou fone.", color = Muted, fontSize = 11.sp)
 }
 
 @Composable
