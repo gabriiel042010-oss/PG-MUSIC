@@ -503,43 +503,116 @@ private fun FolderScreen(
     onChooseFolder: () -> Unit,
     onClearFolder: () -> Unit
 ) {
-    Text("Pastas do dispositivo", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    Text("Escolha uma pasta para a biblioteca do PG MUSIC.", color = Muted, fontSize = 14.sp)
-    Spacer(Modifier.height(20.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Icon(Icons.Default.FolderOpen, null, tint = Purple, modifier = Modifier.size(34.dp))
-            Spacer(Modifier.height(12.dp))
-            Text(if (selectedFolder == null) "Nenhuma pasta escolhida" else "Pasta selecionada", color = Color.White, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                selectedFolder?.let { uri ->
-                    runCatching {
-                        val treeId = DocumentsContract.getTreeDocumentId(uri)
-                        treeId.substringAfter(':', treeId).substringAfterLast('/').ifBlank { "Pasta do dispositivo" }
-                    }.getOrDefault("Pasta selecionada")
-                } ?: "Toque no botão abaixo para escolher uma pasta de músicas.",
-                color = Muted,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onChooseFolder, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Bg)
-                Spacer(Modifier.width(8.dp))
-                Text(if (selectedFolder == null) "Escolher pasta" else "Trocar pasta", color = Bg)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var currentDirectoryUri by remember(selectedFolder) { mutableStateOf(selectedFolder) }
+    var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
+    var audioCount by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var folderError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(currentDirectoryUri) {
+        loading = true
+        folderError = null
+        childFolders = emptyList()
+        audioCount = 0
+        try {
+            val directory = currentDirectoryUri?.let { uri ->
+                if (uri == selectedFolder) DocumentFile.fromTreeUri(context, uri)
+                else DocumentFile.fromSingleUri(context, uri)
             }
-            if (selectedFolder != null) {
-                TextButton(onClick = onClearFolder) {
-                    Text("Remover pasta selecionada", color = Muted)
+            if (directory == null) {
+                folderError = "Escolha uma pasta principal para visualizar suas subpastas."
+            } else {
+                val children = withContext(Dispatchers.IO) { directory.listFiles().toList() }
+                childFolders = children.filter { it.isDirectory }.sortedBy { it.name.orEmpty().lowercase() }
+                audioCount = children.count { child ->
+                    if (!child.isFile) false else {
+                        val name = child.name.orEmpty()
+                        val ext = name.substringAfterLast('.', "").lowercase()
+                        (child.type ?: context.contentResolver.getType(child.uri).orEmpty()).startsWith("audio/") ||
+                            ext in setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
+                    }
                 }
+            }
+        } catch (_: Exception) {
+            folderError = "Não foi possível abrir esta pasta. Tente selecionar a pasta principal novamente."
+        } finally {
+            loading = false
+        }
+    }
+
+    Text("Pastas do dispositivo", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(6.dp))
+    Text("Navegue pela pasta principal e entre em Forró, Seresta e outras subpastas.", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(14.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.FolderOpen, null, tint = Purple, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (selectedFolder == null) "Nenhuma pasta principal" else "Pasta principal selecionada", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(selectedFolder?.let { uri ->
+                        runCatching {
+                            val treeId = DocumentsContract.getTreeDocumentId(uri)
+                            treeId.substringAfter(':', treeId).substringAfterLast('/').ifBlank { "Pasta do dispositivo" }
+                        }.getOrDefault("Pasta selecionada")
+                    } ?: "Selecione a pasta que contém suas músicas.", color = Muted, fontSize = 12.sp)
+                }
+                IconButton(onClick = onChooseFolder) { Icon(Icons.Default.FolderOpen, "Escolher pasta", tint = Purple) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onChooseFolder, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+                    Text(if (selectedFolder == null) "Escolher pasta" else "Trocar pasta", color = Bg)
+                }
+                if (selectedFolder != null) TextButton(onClick = onClearFolder) { Text("Remover", color = Muted) }
             }
         }
     }
     Spacer(Modifier.height(12.dp))
-    Text("As músicas encontradas nessa pasta aparecem na aba Músicas. Se remover a pasta, a biblioteca geral do celular volta a ser usada.", color = Muted, fontSize = 12.sp)
+    if (selectedFolder != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (currentDirectoryUri != selectedFolder) {
+                TextButton(onClick = {
+                    val parent = runCatching {
+                        val doc = DocumentFile.fromSingleUri(context, currentDirectoryUri!!)
+                        doc?.parentFile?.uri
+                    }.getOrNull()
+                    currentDirectoryUri = parent ?: selectedFolder
+                }) { Icon(Icons.Default.ArrowBack, null, tint = Purple); Text("Voltar", color = Purple) }
+            }
+            Text(if (currentDirectoryUri == selectedFolder) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("$audioCount música(s) nesta pasta", color = Muted, fontSize = 12.sp)
+        if (loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
+        } else if (folderError != null) {
+            Text(folderError!!, color = Color(0xFFFFB45C), fontSize = 12.sp)
+        } else if (childFolders.isEmpty()) {
+            Text("Nenhuma subpasta encontrada neste nível.", color = Muted, fontSize = 13.sp)
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
+                items(childFolders, key = { it.uri.toString() }) { folder ->
+                    Card(
+                        onClick = { currentDirectoryUri = folder.uri },
+                        colors = CardDefaults.cardColors(containerColor = Panel),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        shape = RoundedCornerShape(13.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Folder, null, tint = Purple)
+                            Spacer(Modifier.width(12.dp))
+                            Text(folder.name ?: "Pasta sem nome", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text("A aba Músicas continua mostrando todas as faixas encontradas na pasta principal e em suas subpastas.", color = Muted, fontSize = 11.sp)
 }
-
 private data class SavedPlaylist(val name: String, val uris: List<String>)
 private fun readPlaylists(prefs: android.content.SharedPreferences): List<SavedPlaylist> {
     val raw = prefs.getString("items", null) ?: return emptyList()
