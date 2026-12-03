@@ -150,8 +150,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "com.pgmusic.player.SET_SLEEP_TIMER") {
-            scheduleSleepTimer(intent.getIntExtra("minutes", 0))
+        intent?.takeIf { it.action == "com.pgmusic.player.SET_SLEEP_TIMER" }?.let {
+            scheduleSleepTimer(it.getIntExtra("minutes", 0))
         }
         return super.onStartCommand(intent, flags, startId)
     }
