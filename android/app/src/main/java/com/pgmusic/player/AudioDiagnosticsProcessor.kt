@@ -14,6 +14,7 @@ data class AudioDiagnosticSnapshot(
     val peak: Float,
     val rms: Float,
     val clippedSamples: Long,
+    val nearLimitSamples: Long,
     val totalSamples: Long
 )
 
@@ -22,6 +23,7 @@ object AudioDiagnosticMetrics {
     private val squareSum = AtomicLong(0L)
     private val sampleCount = AtomicLong(0L)
     private val clippedCount = AtomicLong(0L)
+    private val nearLimitCount = AtomicLong(0L)
 
     fun record(sample: Float) {
         val magnitude = abs(sample).coerceAtMost(4f)
@@ -32,16 +34,26 @@ object AudioDiagnosticMetrics {
         }
         squareSum.addAndGet((magnitude * magnitude * 1_000_000_000.0).toLong())
         sampleCount.incrementAndGet()
-        if (abs(sample) >= 0.999f) clippedCount.incrementAndGet()
+        if (abs(sample) >= 0.98f) nearLimitCount.incrementAndGet()
+        if (abs(sample) >= 1.0f) clippedCount.incrementAndGet()
+    }
+
+    fun reset() {
+        peakBits.set(java.lang.Float.floatToRawIntBits(0f).toLong())
+        squareSum.set(0L)
+        sampleCount.set(0L)
+        clippedCount.set(0L)
+        nearLimitCount.set(0L)
     }
 
     fun takeSnapshot(): AudioDiagnosticSnapshot {
         val count = sampleCount.getAndSet(0L)
         val sum = squareSum.getAndSet(0L)
         val clipped = clippedCount.getAndSet(0L)
+        val nearLimit = nearLimitCount.getAndSet(0L)
         val peak = java.lang.Float.intBitsToFloat(peakBits.getAndSet(java.lang.Float.floatToRawIntBits(0f).toLong()).toInt())
         val rms = if (count > 0) sqrt(sum.toDouble() / 1_000_000_000.0 / count).toFloat() else 0f
-        return AudioDiagnosticSnapshot(peak, rms, clipped, count)
+        return AudioDiagnosticSnapshot(peak, rms, clipped, nearLimit, count)
     }
 }
 

@@ -522,9 +522,10 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var bands by remember { mutableStateOf((0 until 10).map { prefs.getFloat("band_" + it, 0f) }) }
-    var snapshot by remember { mutableStateOf(AudioDiagnosticSnapshot(0f, 0f, 0L, 0L)) }
+    var snapshot by remember { mutableStateOf(AudioDiagnosticSnapshot(0f, 0f, 0L, 0L, 0L)) }
     var peakHold by remember { mutableFloatStateOf(0f) }
     var clippedTotal by remember { mutableLongStateOf(0L) }
+    var nearLimitTotal by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
             enabled = prefs.getBoolean("enabled", false)
@@ -533,6 +534,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
                 snapshot = AudioDiagnosticMetrics.takeSnapshot()
                 peakHold = maxOf(peakHold * 0.92f, snapshot.peak)
                 clippedTotal += snapshot.clippedSamples
+                nearLimitTotal += snapshot.nearLimitSamples
             }
             delay(1000)
         }
@@ -543,6 +545,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     val peakDb = if (snapshot.peak > 0f) 20.0 * kotlin.math.log10(snapshot.peak.toDouble()) else -60.0
     val rmsDb = if (snapshot.rms > 0f) 20.0 * kotlin.math.log10(snapshot.rms.toDouble()) else -60.0
     val clipping = snapshot.clippedSamples > 0
+    val nearLimit = snapshot.nearLimitSamples > 0
     val eqRisk = maxBoost >= 9f || boosted >= 3
     Text("Diagnóstico de áudio", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Text("Medição do sinal PCM durante a reprodução", color = Muted, fontSize = 13.sp)
@@ -550,7 +553,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                when { clipping -> "Picos próximos do limite (possível clipping)"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; else -> "Aguardando áudio PCM" },
+                when { clipping -> "Amostras acima da escala PCM"; nearLimit -> "Amostras próximas do limite"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; else -> "Aguardando áudio PCM" },
                 color = if (clipping) Color(0xFFFF7777) else if (eqRisk) Color(0xFFFFB45C) else Purple,
                 fontWeight = FontWeight.Bold
             )
@@ -558,7 +561,8 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
             Text("Pico: " + "%.1f".format(peakDb) + " dBFS", color = Color.White)
             LinearProgressIndicator(progress = { peakHold.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Purple)
             Text("Nível RMS: " + "%.1f".format(rmsDb) + " dBFS", color = Color.White)
-            Text("Amostras próximas do limite nesta janela: " + snapshot.clippedSamples, color = Muted, fontSize = 12.sp)
+            Text("Amostras próximas do limite (-0,18 dBFS): " + snapshot.nearLimitSamples, color = Muted, fontSize = 12.sp)
+            Text("Amostras acima de 0 dBFS: " + snapshot.clippedSamples, color = Muted, fontSize = 12.sp)
             Text("Amostras analisadas: " + snapshot.totalSamples, color = Muted, fontSize = 12.sp)
             Text("Equalizador: " + if (enabled) "ativado" else "desativado", color = Muted, fontSize = 12.sp)
         }
@@ -569,8 +573,13 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
             Text("Relatório e recomendações", color = Color.White, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text("Pico máximo recente: " + "%.2f".format(peakHold * 100f) + "% da escala PCM.", color = Muted, fontSize = 13.sp)
-            Text("Amostras próximas do limite desde que abriu esta tela: $clippedTotal", color = Muted, fontSize = 13.sp)
-            if (clipping || eqRisk) {
+            Text("Amostras próximas do limite desde que abriu esta tela: $nearLimitTotal", color = Muted, fontSize = 13.sp)
+            Text("Amostras acima da escala desde que abriu esta tela: $clippedTotal", color = Muted, fontSize = 13.sp)
+            if (snapshot.totalSamples > 0) {
+                val nearPct = snapshot.nearLimitSamples.toDouble() * 100.0 / snapshot.totalSamples
+                Text("Percentual próximo do limite nesta janela: " + "%.4f".format(nearPct) + "%", color = Muted, fontSize = 12.sp)
+            }
+            if (clipping || nearLimit || eqRisk) {
                 Text("• Reduza os reforços do equalizador e teste novamente.", color = Muted, fontSize = 13.sp)
                 Text("• Se houver aspereza ou estalos, reduza o volume de saída.", color = Muted, fontSize = 13.sp)
             } else {
@@ -580,6 +589,13 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
         }
     }
     Spacer(Modifier.height(10.dp))
+    TextButton(onClick = {
+        AudioDiagnosticMetrics.reset()
+        snapshot = AudioDiagnosticSnapshot(0f, 0f, 0L, 0L, 0L)
+        peakHold = 0f
+        clippedTotal = 0L
+        nearLimitTotal = 0L
+    }) { Text("Zerar relatório", color = Purple) }
     Text("A medição acompanha PCM processado pelo pipeline do player; formatos em passthrough/offload podem não passar pelo analisador. Clipping digital no sinal não comprova distorção física do alto-falante ou fone.", color = Muted, fontSize = 11.sp)
 }
 
