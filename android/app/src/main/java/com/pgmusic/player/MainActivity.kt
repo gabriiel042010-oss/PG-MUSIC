@@ -503,7 +503,6 @@ private fun SettingsScreen(context: android.content.Context) {
     EqualizerSettings(context)
 }
 @Composable
-@Composable
 private fun EqualizerSettings(context: android.content.Context) {
     val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
@@ -516,6 +515,7 @@ private fun EqualizerSettings(context: android.content.Context) {
         TextButton(onClick={for(i in 0 until 10) bands[i]=0f; val e=prefs.edit().putBoolean("enabled",false); for(i in 0 until 10)e.putFloat("band_"+i,0f);e.apply();enabled=false}) { Text("Redefinir equalizador",color=Purple) }
     } }
 }
+@Composable
 private fun SimpleScreen(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))

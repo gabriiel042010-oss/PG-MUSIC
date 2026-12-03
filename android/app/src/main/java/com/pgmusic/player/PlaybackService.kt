@@ -2,7 +2,7 @@ package com.pgmusic.player
 
 import android.media.audiofx.Equalizer
 import androidx.media3.common.AudioAttributes
-import androidx.media3.common.AudioListener
+import androidx.media3.exoplayer.audio.AudioListener
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
