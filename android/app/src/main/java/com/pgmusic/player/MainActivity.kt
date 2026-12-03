@@ -1262,24 +1262,70 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     val clipping = snapshot.clippedSamples > 0
     val nearLimit = snapshot.nearLimitSamples > 0
     val eqRisk = maxBoost >= 9f || boosted >= 3
-    Text("Diagnóstico de áudio", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Text("Medição do sinal PCM durante a reprodução", color = Muted, fontSize = 13.sp)
+    Text("ANÁLISE DO SOM", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+    Text("Diagnóstico de áudio", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    Text("Monitore o sinal e acompanhe os níveis durante a reprodução.", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(14.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF21172F)), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(12.dp), color = Purple.copy(alpha = 0.16f), modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = Purple, modifier = Modifier.size(27.dp)) }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("STATUS DO SINAL", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(
+                        when { clipping -> "Limite PCM ultrapassado"; nearLimit -> "Sinal próximo do limite"; eqRisk -> "Atenção ao equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal em análise"; isPlaying -> "Aguardando sinal"; else -> "Reprodução pausada" },
+                        color = if (clipping) Color(0xFFFF7777) else if (eqRisk || nearLimit) Color(0xFFFFB45C) else Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(if (clipping || nearLimit || eqRisk) Icons.Default.Warning else Icons.Default.CheckCircle, null, tint = if (clipping) Color(0xFFFF7777) else Purple)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("NÍVEL DE PICO", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("%.1f".format(peakDb), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.width(5.dp))
+                Text("dBFS", color = Purple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            LinearProgressIndicator(progress = { peakHold.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Purple, trackColor = Bg)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Card(modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("RMS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("%.1f".format(rmsDb), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("dBFS", color = Purple, fontSize = 10.sp)
+                    }
+                }
+                Card(modifier = Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("AMOSTRAS", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(snapshot.totalSamples.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("analisadas", color = Purple, fontSize = 10.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Equalizador", color = Muted, fontSize = 12.sp)
+                Text(if (enabled) "ATIVADO" else "DESATIVADO", color = if (enabled) Purple else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                when { clipping -> "Amostras acima da escala PCM"; nearLimit -> "Amostras próximas do limite"; eqRisk -> "Atenção ao reforço do equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal analisado"; isPlaying -> "Aguardando dados PCM"; else -> "Reprodução pausada" },
-                color = if (clipping) Color(0xFFFF7777) else if (eqRisk) Color(0xFFFFB45C) else Purple,
-                fontWeight = FontWeight.Bold
-            )
+            Text("INDICADORES DE SINAL", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             Spacer(Modifier.height(10.dp))
-            Text("Pico: " + "%.1f".format(peakDb) + " dBFS", color = Color.White)
-            LinearProgressIndicator(progress = { peakHold.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Purple)
-            Text("Nível RMS: " + "%.1f".format(rmsDb) + " dBFS", color = Color.White)
-            Text("Amostras próximas do limite (-0,18 dBFS): " + snapshot.nearLimitSamples, color = Muted, fontSize = 12.sp)
-            Text("Amostras acima de 0 dBFS: " + snapshot.clippedSamples, color = Muted, fontSize = 12.sp)
-            Text("Amostras analisadas: " + snapshot.totalSamples, color = Muted, fontSize = 12.sp)
-            Text("Equalizador: " + if (enabled) "ativado" else "desativado", color = Muted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column { Text("Próximas do limite", color = Muted, fontSize = 11.sp); Text(snapshot.nearLimitSamples.toString(), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                Column { Text("Acima de 0 dBFS", color = Muted, fontSize = 11.sp); Text(snapshot.clippedSamples.toString(), color = if (clipping) Color(0xFFFF7777) else Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Medição digital do sinal PCM; não representa uma medição física do alto-falante.", color = Muted, fontSize = 11.sp)
         }
     }
     Spacer(Modifier.height(12.dp))
