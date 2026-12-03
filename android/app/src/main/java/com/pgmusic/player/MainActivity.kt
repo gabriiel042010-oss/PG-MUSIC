@@ -901,6 +901,9 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
 private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
     var queue by remember { mutableStateOf(emptyList<MediaItem>()) }
     var currentQueueIndex by remember { mutableIntStateOf(-1) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
 
     LaunchedEffect(player) {
         while (true) {
@@ -908,6 +911,8 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
             if (active != null) {
                 queue = (0 until active.mediaItemCount).map { active.getMediaItemAt(it) }
                 currentQueueIndex = active.currentMediaItemIndex
+                shuffleEnabled = active.shuffleModeEnabled
+                repeatMode = active.repeatMode
             } else {
                 queue = emptyList()
                 currentQueueIndex = -1
@@ -916,25 +921,57 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
         }
     }
 
+    fun mediaItem(track: AudioTrack): MediaItem = MediaItem.Builder()
+        .setUri(Uri.parse(track.uri))
+        .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build())
+        .build()
+
     Text("Fila de reprodução", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-    Text("${queue.size} faixa(s) na sequência", color = Muted, fontSize = 13.sp)
+    Text("${queue.size} faixa(s) • ${if (currentQueueIndex >= 0) "posição ${currentQueueIndex + 1}" else "nenhuma tocando"}", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(10.dp))
-    OutlinedButton(onClick = { player?.clearMediaItems() }, enabled = queue.isNotEmpty()) {
-        Icon(Icons.Default.DeleteSweep, null)
-        Spacer(Modifier.width(6.dp))
-        Text("Limpar fila")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { player?.shuffleModeEnabled = !shuffleEnabled }, enabled = queue.size > 1) {
+            Icon(Icons.Default.Shuffle, null); Spacer(Modifier.width(4.dp)); Text("Aleatório")
+        }
+        OutlinedButton(onClick = {
+            player?.let { it.repeatMode = when (it.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            } }
+        }, enabled = queue.isNotEmpty()) {
+            Icon(if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, null)
+            Spacer(Modifier.width(4.dp))
+            Text(when (repeatMode) { Player.REPEAT_MODE_ALL -> "Repetir fila"; Player.REPEAT_MODE_ONE -> "Repetir faixa"; else -> "Sem repetir" })
+        }
     }
-    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { if (currentQueueIndex > 0) player?.removeMediaItems(0, currentQueueIndex) }, enabled = currentQueueIndex > 0) {
+            Text("Remover anteriores", color = Purple, fontSize = 11.sp)
+        }
+        TextButton(onClick = { if (currentQueueIndex >= 0) player?.seekToDefaultPosition(currentQueueIndex) }, enabled = currentQueueIndex >= 0) {
+            Text("Ir para atual", color = Purple, fontSize = 11.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { confirmClear = true }, enabled = queue.isNotEmpty()) {
+            Icon(Icons.Default.DeleteSweep, null, tint = Purple); Text("Limpar", color = Purple)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
         item { Text("TOCANDO E A SEGUIR", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         if (queue.isEmpty()) {
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text("A fila está vazia. Adicione músicas da biblioteca abaixo.", color = Muted, modifier = Modifier.padding(16.dp))
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("A fila está vazia.", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Adicione uma faixa ou toda a biblioteca abaixo.", color = Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }
-        itemsIndexed(queue, key = { index, item -> item.localConfiguration?.uri?.toString() ?: "queue-$index" }) { index, item ->
+        itemsIndexed(queue, key = { index, item -> (item.localConfiguration?.uri?.toString() ?: "queue") + "-$index" }) { index, item ->
             val uri = item.localConfiguration?.uri?.toString()
             val track = tracks.firstOrNull { it.uri == uri }
             val title = track?.title ?: item.mediaMetadata.title?.toString() ?: "Faixa indisponível"
@@ -944,11 +981,19 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                 onClick = { player?.seekToDefaultPosition(index); player?.play() }
             ) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (index == currentQueueIndex) Icons.Default.VolumeUp else Icons.Default.MusicNote, null, tint = Purple)
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(artist + if (index == currentQueueIndex) " • Tocando agora" else "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                    }
+                    Column {
+                        IconButton(onClick = { player?.moveMediaItem(index, index - 1) }, enabled = index > 0) {
+                            Icon(Icons.Default.KeyboardArrowUp, "Mover para cima", tint = if (index > 0) Purple else Muted)
+                        }
+                        IconButton(onClick = { player?.moveMediaItem(index, index + 1) }, enabled = index < queue.lastIndex) {
+                            Icon(Icons.Default.KeyboardArrowDown, "Mover para baixo", tint = if (index < queue.lastIndex) Purple else Muted)
+                        }
                     }
                     IconButton(onClick = { player?.removeMediaItem(index) }) {
                         Icon(Icons.Default.Close, "Remover da fila", tint = Muted)
@@ -959,16 +1004,19 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
         item {
             Spacer(Modifier.height(12.dp))
             Text("ADICIONAR DA BIBLIOTECA", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text("Toque em uma música para colocá-la no final da fila.", color = Muted, fontSize = 11.sp)
+            Text("Escolha uma faixa ou acrescente todas as músicas que ainda não estão na fila.", color = Muted, fontSize = 11.sp)
+            OutlinedButton(onClick = {
+                val existing = (0 until (player?.mediaItemCount ?: 0)).mapNotNull { player?.getMediaItemAt(it)?.localConfiguration?.uri?.toString() }.toSet()
+                val newItems = tracks.filterNot { it.uri in existing }.map(::mediaItem)
+                if (newItems.isNotEmpty()) player?.addMediaItems(newItems)
+            }, enabled = player != null && tracks.any { track ->
+                (0 until (player?.mediaItemCount ?: 0)).none { player?.getMediaItemAt(it)?.localConfiguration?.uri?.toString() == track.uri }
+            }) {
+                Icon(Icons.Default.PlaylistAdd, null); Spacer(Modifier.width(6.dp)); Text("Adicionar biblioteca sem duplicar")
+            }
         }
         items(tracks, key = { "library-${it.uri}" }) { track ->
-            TextButton(onClick = {
-                val item = MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
-                    androidx.media3.common.MediaMetadata.Builder()
-                        .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
-                ).build()
-                player?.addMediaItem(item)
-            }, enabled = player != null) {
+            TextButton(onClick = { player?.addMediaItem(mediaItem(track)) }, enabled = player != null) {
                 Icon(Icons.Default.Add, null, tint = Purple)
                 Column(Modifier.weight(1f)) {
                     Text(track.title, color = Color.White, maxLines = 1)
@@ -977,6 +1025,13 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
             }
         }
     }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Limpar fila?") },
+        text = { Text("Todas as faixas serão removidas da sequência de reprodução.") },
+        confirmButton = { TextButton(onClick = { player?.clearMediaItems(); confirmClear = false }) { Text("Limpar fila") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } }
+    )
 }
 
 @Composable
