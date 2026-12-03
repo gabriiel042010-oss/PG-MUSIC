@@ -64,6 +64,9 @@ fun PgMusicApp() {
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isSeeking by remember { mutableStateOf(false) }
+    var refreshVersion by remember { mutableIntStateOf(0) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var libraryError by remember { mutableStateOf<String?>(null) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     val latestTracks by rememberUpdatedState(tracks)
@@ -163,11 +166,19 @@ fun PgMusicApp() {
         permissionGranted = granted
     }
 
-    LaunchedEffect(permissionGranted, selectedFolder) {
+    LaunchedEffect(permissionGranted, selectedFolder, refreshVersion) {
         if (permissionGranted || selectedFolder != null) {
-            tracks = loadAudioTracks(context, selectedFolder)
-            currentIndex = -1
-            selectedSong = "Nenhuma música selecionada"
+            isRefreshing = true
+            libraryError = null
+            try {
+                tracks = loadAudioTracks(context, selectedFolder)
+                currentIndex = -1
+                selectedSong = "Nenhuma música selecionada"
+            } catch (error: Exception) {
+                libraryError = "Não foi possível atualizar a biblioteca. Verifique a permissão da pasta e tente novamente."
+            } finally {
+                isRefreshing = false
+            }
         }
     }
 
@@ -257,6 +268,9 @@ fun PgMusicApp() {
                         searchQuery = searchQuery,
                         onSearchChange = { searchQuery = it },
                         onRequestPermission = { permissionLauncher.launch(permission) },
+                        onRefresh = { refreshVersion++ },
+                        isRefreshing = isRefreshing,
+                        libraryError = libraryError,
                         onSelect = { track -> startTrack(tracks.indexOf(track)) }
                     )
                     "Pastas" -> FolderScreen(
@@ -321,11 +335,16 @@ private fun LibraryScreen(
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+    isRefreshing: Boolean,
+    libraryError: String?,
     onSelect: (AudioTrack) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sortPrefs = remember(context) { context.getSharedPreferences("pg_music_library", android.content.Context.MODE_PRIVATE) }
     var libraryCategory by remember { mutableStateOf("Músicas") }
-    var sortBy by remember { mutableStateOf("Título") }
-    var ascending by remember { mutableStateOf(true) }
+    var sortBy by remember { mutableStateOf(sortPrefs.getString("sort_by", "Título") ?: "Título") }
+    var ascending by remember { mutableStateOf(sortPrefs.getBoolean("ascending", true)) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     val filteredTracks = remember(tracks, searchQuery) {
         if (searchQuery.isBlank()) tracks
@@ -387,6 +406,10 @@ private fun LibraryScreen(
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(sortedTracks.size.toString() + " faixas", color = Purple, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+            if (isRefreshing) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Purple, strokeWidth = 2.dp)
+            else Icon(Icons.Default.Refresh, contentDescription = "Atualizar biblioteca", tint = Purple)
+        }
         Box {
             TextButton(onClick = { sortMenuExpanded = true }) {
                 Icon(Icons.Default.Sort, contentDescription = "Ordenar", tint = Purple)
@@ -394,12 +417,20 @@ private fun LibraryScreen(
             }
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                 listOf("Título", "Artista", "Álbum").forEach { option ->
-                    DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; sortMenuExpanded = false })
+                    DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; sortPrefs.edit().putString("sort_by", option).apply(); sortMenuExpanded = false })
                 }
             }
         }
-        IconButton(onClick = { ascending = !ascending }) {
+        IconButton(onClick = { ascending = !ascending; sortPrefs.edit().putBoolean("ascending", ascending).apply() }) {
             Icon(if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, contentDescription = "Inverter ordem", tint = Purple)
+        }
+    }
+    if (libraryError != null) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Text(libraryError, color = Color(0xFFFFB45C), fontSize = 13.sp)
+                TextButton(onClick = onRefresh) { Text("Tentar novamente", color = Purple) }
+            }
         }
     }
     if (!permissionGranted) {
@@ -474,8 +505,12 @@ private fun FolderScreen(
             Text(if (selectedFolder == null) "Nenhuma pasta escolhida" else "Pasta selecionada", color = Color.White, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                selectedFolder?.lastPathSegment?.substringAfter(':')?.ifBlank { "Pasta do dispositivo" }
-                    ?: "Toque no botão abaixo para escolher uma pasta de músicas.",
+                selectedFolder?.let { uri ->
+                    runCatching {
+                        val treeId = DocumentsContract.getTreeDocumentId(uri)
+                        treeId.substringAfter(':', treeId).substringAfterLast('/').ifBlank { "Pasta do dispositivo" }
+                    }.getOrDefault("Pasta selecionada")
+                } ?: "Toque no botão abaixo para escolher uma pasta de músicas.",
                 color = Muted,
                 fontSize = 13.sp
             )
@@ -694,17 +729,20 @@ private suspend fun loadAudioTracks(
     } else {
         val treeId = DocumentsContract.getTreeDocumentId(folderUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(folderUri, treeId)
-        collectAudioDocuments(context, folderUri, childrenUri, found)
+        collectAudioDocuments(context, folderUri, childrenUri, found, mutableSetOf(), 0)
     }
-    found.sortedBy { it.title.lowercase() }
+    found.distinctBy { it.uri }.sortedBy { it.title.lowercase() }
 }
 
 private fun collectAudioDocuments(
     context: android.content.Context,
     treeUri: Uri,
     childrenUri: Uri,
-    output: MutableList<AudioTrack>
+    output: MutableList<AudioTrack>,
+    visitedDirectories: MutableSet<String>,
+    depth: Int
 ) {
+    if (depth > 20 || !visitedDirectories.add(childrenUri.toString())) return
     val projection = arrayOf(
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -720,7 +758,7 @@ private fun collectAudioDocuments(
             val mime = cursor.getString(mimeColumn) ?: ""
             if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                 val nested = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-                collectAudioDocuments(context, treeUri, nested, output)
+                collectAudioDocuments(context, treeUri, nested, output, visitedDirectories, depth + 1)
             } else if (mime.startsWith("audio/") || name.substringAfterLast('.', "").lowercase() in setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma")) {
                 val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
                 val retriever = MediaMetadataRetriever()
