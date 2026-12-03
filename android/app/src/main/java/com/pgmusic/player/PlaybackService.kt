@@ -2,7 +2,6 @@ package com.pgmusic.player
 
 import android.media.audiofx.Equalizer
 import androidx.media3.common.AudioAttributes
-import androidx.media3.exoplayer.audio.AudioListener
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -13,14 +12,10 @@ class PlaybackService : MediaSessionService() {
     private var equalizer: Equalizer? = null
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
     private val eqListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyEqualizerSettings() }
-    private val audioListener = object : AudioListener {
-        override fun onAudioSessionIdChanged(audioSessionId: Int) { attachEqualizer(audioSessionId) }
-    }
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
-            addAudioListener(audioListener)
         }
         mediaSession = MediaSession.Builder(this, player).build()
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
