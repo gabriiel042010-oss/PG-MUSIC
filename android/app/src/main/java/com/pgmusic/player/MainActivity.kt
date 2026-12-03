@@ -181,7 +181,7 @@ fun PgMusicApp() {
     val systemVolumeMax = remember(audioManager) { audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var systemVolume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
     var audioLevel by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(player, isPlaying) {
+    LaunchedEffect(isPlaying) {
         while (true) {
             val peak = AudioDiagnosticMetrics.takeLivePeak().coerceIn(0f, 1f)
             audioLevel = if (isPlaying) maxOf(peak, audioLevel * 0.78f) else audioLevel * 0.68f
