@@ -283,6 +283,7 @@ fun PgMusicApp() {
                     )
                     "Pastas" -> FolderScreen(
                         selectedFolder = selectedFolder,
+                        onSelectTrack = { track -> startTrack(tracks.indexOf(track)) },
                         onChooseFolder = { folderPicker.launch(selectedFolder) },
                         onClearFolder = {
                             selectedFolder?.let { uri ->
@@ -351,7 +352,7 @@ private fun LibraryScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val sortPrefs = remember(context) { context.getSharedPreferences("pg_music_library", android.content.Context.MODE_PRIVATE) }
-    var libraryCategory by remember { mutableStateOf("Músicas") }
+    var libraryCategory by remember { mutableStateOf(sortPrefs.getString("category", "Músicas") ?: "Músicas") }
     var collapsedGroups by remember(libraryCategory) { mutableStateOf(emptySet<String>()) }
     var sortBy by remember { mutableStateOf(sortPrefs.getString("sort_by", "Título") ?: "Título") }
     var ascending by remember { mutableStateOf(sortPrefs.getBoolean("ascending", true)) }
@@ -369,6 +370,7 @@ private fun LibraryScreen(
         val sorted = when (sortBy) {
             "Artista" -> filteredTracks.sortedBy { it.artist.lowercase() }
             "Álbum" -> filteredTracks.sortedBy { it.album.lowercase() }
+            "Gênero" -> filteredTracks.sortedBy { it.genre.lowercase() }
             else -> filteredTracks.sortedBy { it.title.lowercase() }
         }
         if (ascending) sorted else sorted.reversed()
@@ -404,7 +406,7 @@ private fun LibraryScreen(
         listOf("Músicas", "Artistas", "Álbuns", "Gêneros").forEach { category ->
             FilterChip(
                 selected = libraryCategory == category,
-                onClick = { libraryCategory = category },
+                onClick = { libraryCategory = category; sortPrefs.edit().putString("category", category).apply() },
                 label = { Text(category + " (" + when (category) {
                     "Artistas" -> tracks.map { it.artist.ifBlank { "Artista desconhecido" } }.distinct().size
                     "Álbuns" -> tracks.map { it.album.ifBlank { "Álbum desconhecido" } }.distinct().size
@@ -431,7 +433,7 @@ private fun LibraryScreen(
                 Text(" " + sortBy, color = Color.White)
             }
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                listOf("Título", "Artista", "Álbum").forEach { option ->
+                listOf("Título", "Artista", "Álbum", "Gênero").forEach { option ->
                     DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; sortPrefs.edit().putString("sort_by", option).apply(); sortMenuExpanded = false })
                 }
             }
@@ -466,7 +468,8 @@ private fun LibraryScreen(
     } else if (sortedTracks.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Nenhuma música corresponde a “$searchQuery”.", color = Muted)
-            TextButton(onClick = { onSearchChange("") }) { Text("Limpar busca", color = Purple) }
+            Text("Tente outro título, artista, álbum ou gênero.", color = Muted, fontSize = 12.sp)
+            TextButton(onClick = { onSearchChange(""); libraryCategory = "Músicas"; sortPrefs.edit().putString("category", "Músicas").apply() }) { Text("Limpar busca e filtros", color = Purple) }
         }
     } else {
         val groupedTracks = when (libraryCategory) {
@@ -523,6 +526,7 @@ private fun LibraryScreen(
 @Composable
 private fun FolderScreen(
     selectedFolder: Uri?,
+    onSelectTrack: (AudioTrack) -> Unit,
     onChooseFolder: () -> Unit,
     onClearFolder: () -> Unit
 ) {
@@ -531,7 +535,8 @@ private fun FolderScreen(
     val rootDirectory = remember(context, selectedFolder) { selectedFolder?.let { DocumentFile.fromTreeUri(context, it) } }
     val currentDirectory = folderStack.lastOrNull() ?: rootDirectory
     var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
-    var audioCount by remember { mutableIntStateOf(0) }
+    var folderTracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
+    var folderSearch by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
 
@@ -539,22 +544,20 @@ private fun FolderScreen(
         loading = true
         folderError = null
         childFolders = emptyList()
-        audioCount = 0
+        folderTracks = emptyList()
         try {
             val directory = currentDirectory
             if (directory == null) {
                 folderError = "Escolha uma pasta principal para visualizar suas subpastas."
             } else {
-                val children = withContext(Dispatchers.IO) { directory.listFiles().toList() }
-                childFolders = children.filter { it.isDirectory }.sortedBy { it.name.orEmpty().lowercase() }
-                audioCount = children.count { child ->
-                    if (!child.isFile) false else {
-                        val name = child.name.orEmpty()
-                        val ext = name.substringAfterLast('.', "").lowercase()
-                        (child.type ?: context.contentResolver.getType(child.uri).orEmpty()).startsWith("audio/") ||
-                            ext in setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
-                    }
+                val result = withContext(Dispatchers.IO) {
+                    val children = directory.listFiles().toList()
+                    val audio = mutableListOf<AudioTrack>()
+                    collectAudioFilesRecursively(context, directory, audio, mutableSetOf(), 0)
+                    Pair(children.filter { it.isDirectory }.sortedBy { it.name.orEmpty().lowercase() }, audio.distinctBy { it.uri }.sortedBy { it.title.lowercase() })
                 }
+                childFolders = result.first
+                folderTracks = result.second
             }
         } catch (_: Exception) {
             folderError = "Não foi possível abrir esta pasta. Tente selecionar a pasta principal novamente."
@@ -599,7 +602,49 @@ private fun FolderScreen(
             }
             Text(if (folderStack.isEmpty()) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        Text("$audioCount música(s) nesta pasta", color = Muted, fontSize = 12.sp)
+        Text("${folderTracks.size} música(s) nesta pasta e subpastas", color = Muted, fontSize = 12.sp)
+        if (folderStack.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { folderStack = emptyList() }) { Text("Raiz", color = Purple) }
+                folderStack.forEachIndexed { index, folder ->
+                    Text("›", color = Muted)
+                    TextButton(onClick = { folderStack = folderStack.take(index + 1) }) {
+                        Text(folder.name ?: "Pasta", color = Purple, maxLines = 1)
+                    }
+                }
+            }
+        }
+        OutlinedTextField(
+            value = folderSearch,
+            onValueChange = { folderSearch = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("Filtrar pastas e músicas…", color = Muted) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Purple) },
+            trailingIcon = { if (folderSearch.isNotEmpty()) IconButton(onClick = { folderSearch = "" }) { Icon(Icons.Default.Close, "Limpar filtro", tint = Muted) } },
+            shape = RoundedCornerShape(12.dp)
+        )
+        if (folderTracks.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("MÚSICAS DESTA PASTA", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { folderTracks.firstOrNull { it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) }?.let(onSelectTrack) }) {
+                    Icon(Icons.Default.PlayArrow, null, tint = Purple)
+                    Text("Tocar primeira", color = Purple)
+                }
+            }
+            val visibleFolderTracks = folderTracks.filter { folderSearch.isBlank() || it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) || it.album.contains(folderSearch, true) }
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                items(visibleFolderTracks, key = { it.uri }) { track ->
+                    TextButton(onClick = { onSelectTrack(track) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.MusicNote, null, tint = Purple)
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, color = Color.White, maxLines = 1)
+                            Text(track.artist + " • " + track.album, color = Muted, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
         if (loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
         } else if (folderError != null) {
@@ -607,8 +652,9 @@ private fun FolderScreen(
         } else if (childFolders.isEmpty()) {
             Text("Nenhuma subpasta encontrada neste nível.", color = Muted, fontSize = 13.sp)
         } else {
+            val visibleFolders = childFolders.filter { folderSearch.isBlank() || folder.name.orEmpty().contains(folderSearch, true) }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
-                items(childFolders, key = { it.uri.toString() }) { folder ->
+                items(visibleFolders, key = { it.uri.toString() }) { folder ->
                     Card(
                         onClick = { folderStack = folderStack + folder },
                         colors = CardDefaults.cardColors(containerColor = Panel),
