@@ -543,21 +543,52 @@ private fun writePlaylists(prefs: android.content.SharedPreferences, lists: List
 private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("pg_music_playlists", android.content.Context.MODE_PRIVATE) }
-    var lists by remember { mutableStateOf(readPlaylists(prefs)) }; var name by remember { mutableStateOf("") }; var creating by remember { mutableStateOf(false) }; var adding by remember { mutableStateOf<String?>(null) }
+    var lists by remember { mutableStateOf(readPlaylists(prefs)) }
+    var name by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var validationMessage by remember { mutableStateOf<String?>(null) }
     fun save(next: List<SavedPlaylist>) { lists=next; writePlaylists(prefs,next) }
-    Text("Suas playlists",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Text("Listas salvas neste aparelho",color=Muted,fontSize=13.sp); Spacer(Modifier.height(12.dp))
-    Button(onClick={creating=true},colors=ButtonDefaults.buttonColors(containerColor=Purple)){ Icon(Icons.Default.Add,null,tint=Bg); Text("Criar playlist",color=Bg) }
+    val orderedLists = lists.sortedBy { it.name.lowercase() }
+    Text("Suas playlists",color=Color.White,fontSize=25.sp)
+    Text("Listas salvas neste aparelho",color=Muted,fontSize=13.sp)
+    Spacer(Modifier.height(12.dp))
+    Button(onClick={creating=true;validationMessage=null},colors=ButtonDefaults.buttonColors(containerColor=Purple)){ Icon(Icons.Default.Add,null,tint=Bg); Text("Criar playlist",color=Bg) }
     if(lists.isEmpty()) Text("Você ainda não criou playlists.",color=Muted)
-    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=18.dp)){ items(lists,key={it.name}){ p ->
+    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=18.dp)){ items(orderedLists,key={it.name}){ p ->
         val songs=p.uris.mapNotNull{u->tracks.firstOrNull{it.uri==u}}
+        val unavailable=p.uris.size-songs.size
         Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(12.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){Text(p.name,color=Color.White,fontWeight=FontWeight.Bold);Text(songs.size.toString()+" músicas",color=Muted,fontSize=12.sp)}
-                IconButton(onClick={adding=p.name}){Icon(Icons.Default.Add,"Adicionar",tint=Purple)}; IconButton(onClick={save(lists.filterNot{it.name==p.name})}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)} }
-            songs.forEach{song->TextButton(onClick={onSelect(song)},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}}
-            if(songs.isEmpty()) Text("Use + para adicionar músicas.",color=Muted,fontSize=12.sp)
+            Row(verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){
+                Text(p.name,color=Color.White,fontWeight=FontWeight.Bold)
+                Text(songs.size.toString()+" músicas disponíveis",color=Muted,fontSize=12.sp)
+                if(unavailable>0) Text("$unavailable arquivos não encontrados",color=Color(0xFFFFB45C),fontSize=11.sp)
+            }
+                IconButton(onClick={adding=p.name}){Icon(Icons.Default.Add,"Adicionar",tint=Purple)}
+                IconButton(onClick={renameText=p.name;renaming=p.name}){Icon(Icons.Default.Edit,"Renomear",tint=Purple)}
+                IconButton(onClick={save(lists.filterNot{it.name==p.name})}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)}
+            }
+            songs.forEach{song->Row(verticalAlignment=Alignment.CenterVertically){
+                TextButton(onClick={onSelect(song)},modifier=Modifier.weight(1f)){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}
+                IconButton(onClick={save(lists.map{pl->if(pl.name==p.name)pl.copy(uris=pl.uris.filterNot{it==song.uri})else pl})}){Icon(Icons.Default.Close,"Remover da playlist",tint=Muted)}
+            }}
+            if(songs.isEmpty()) Text(if(unavailable>0)"Os arquivos salvos não estão disponíveis na biblioteca atual." else "Use + para adicionar músicas.",color=Muted,fontSize=12.sp)
         }}
     }}
-    if(creating) AlertDialog(onDismissRequest={creating=false},title={Text("Nova playlist")},text={OutlinedTextField(value=name,onValueChange={name=it},label={Text("Nome")},singleLine=true)},confirmButton={TextButton(onClick={val n=name.trim();if(n.isNotEmpty()&&lists.none{it.name.equals(n,true)})save(lists+SavedPlaylist(n,emptyList()));name="";creating=false}){Text("Criar")}},dismissButton={TextButton(onClick={creating=false}){Text("Cancelar")}})
+    if(creating) AlertDialog(onDismissRequest={creating=false;validationMessage=null},title={Text("Nova playlist")},text={Column{
+        OutlinedTextField(value=name,onValueChange={name=it;validationMessage=null},label={Text("Nome")},singleLine=true)
+        validationMessage?.let{Text(it,color=Color(0xFFFFB45C),fontSize=12.sp)}
+    }},confirmButton={TextButton(onClick={
+        val n=name.trim()
+        when { n.isEmpty()->validationMessage="Digite um nome para a playlist."; lists.any{it.name.equals(n,true)}->validationMessage="Já existe uma playlist com esse nome."; else->{save(lists+SavedPlaylist(n,emptyList()));name="";creating=false;validationMessage=null} }
+    }){Text("Criar")}},dismissButton={TextButton(onClick={creating=false;validationMessage=null}){Text("Cancelar")}})
+    renaming?.let{oldName->AlertDialog(onDismissRequest={renaming=null},title={Text("Renomear playlist")},text={OutlinedTextField(value=renameText,onValueChange={renameText=it},label={Text("Novo nome")},singleLine=true)},confirmButton={TextButton(onClick={
+        val n=renameText.trim()
+        if(n.isNotEmpty()&&lists.none{it.name.equals(n,true)&&it.name!=oldName})save(lists.map{if(it.name==oldName)it.copy(name=n)else it})
+        renaming=null
+    }){Text("Salvar")}},dismissButton={TextButton(onClick={renaming=null}){Text("Cancelar")}})}
     adding?.let{target->AlertDialog(onDismissRequest={adding=null},title={Text("Adicionar músicas")},text={LazyColumn(Modifier.heightIn(max=400.dp)){items(tracks,key={it.uri}){song->val has=lists.firstOrNull{it.name==target}?.uris?.contains(song.uri)==true;TextButton(enabled=!has,onClick={save(lists.map{p->if(p.name==target&&!p.uris.contains(song.uri))p.copy(uris=p.uris+song.uri)else p})},modifier=Modifier.fillMaxWidth()){Icon(if(has)Icons.Default.Check else Icons.Default.Add,null,tint=Purple);Text(song.title,color=Color.White,maxLines=1)}}}},confirmButton={TextButton(onClick={adding=null}){Text("Concluir")}})}
 }
 @Composable
