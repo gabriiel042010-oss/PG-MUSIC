@@ -2,6 +2,8 @@ package com.pgmusic.player
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -63,6 +65,23 @@ fun PgMusicApp() {
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     val latestTracks by rememberUpdatedState(tracks)
     val context = androidx.compose.ui.platform.LocalContext.current
+    var selectedFolder by remember(context) {
+        mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
+            .getString("music_folder_uri", null)?.let(Uri::parse))
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
+                .edit().putString("music_folder_uri", uri.toString()).apply()
+            selectedFolder = uri
+        }
+    }
     var player by remember { mutableStateOf<MediaController?>(null) }
     val sessionToken = remember(context) {
         SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -260,7 +279,18 @@ fun PgMusicApp() {
                         onRequestPermission = { permissionLauncher.launch(permission) },
                         onSelect = { track -> startTrack(tracks.indexOf(track)) }
                     )
-                    "Pastas" -> SimpleScreen("Pastas do dispositivo", "A seleção manual de pastas será adicionada em seguida.", Icons.Default.FolderOpen)
+                    "Pastas" -> FolderScreen(
+                        selectedFolder = selectedFolder,
+                        onChooseFolder = { folderPicker.launch(selectedFolder) },
+                        onClearFolder = {
+                            selectedFolder?.let { uri ->
+                                runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                            }
+                            context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
+                                .edit().remove("music_folder_uri").apply()
+                            selectedFolder = null
+                        }
+                    )
                     "Playlists" -> SimpleScreen("Suas playlists", "Aqui você poderá criar e organizar suas listas.", Icons.Default.QueueMusic)
                     else -> SimpleScreen("Configurações", "Busca automática • Escolher pastas • Equalizador", Icons.Default.Tune)
                 }
@@ -382,6 +412,45 @@ private fun LibraryScreen(
             }
         }
     }
+}
+
+@Composable
+private fun FolderScreen(
+    selectedFolder: Uri?,
+    onChooseFolder: () -> Unit,
+    onClearFolder: () -> Unit
+) {
+    Text("Pastas do dispositivo", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    Text("Escolha uma pasta para a biblioteca do PG MUSIC.", color = Muted, fontSize = 14.sp)
+    Spacer(Modifier.height(20.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Icon(Icons.Default.FolderOpen, null, tint = Purple, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(if (selectedFolder == null) "Nenhuma pasta escolhida" else "Pasta selecionada", color = Color.White, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                selectedFolder?.lastPathSegment?.substringAfter(':')?.ifBlank { "Pasta do dispositivo" }
+                    ?: "Toque no botão abaixo para escolher uma pasta de músicas.",
+                color = Muted,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onChooseFolder, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Bg)
+                Spacer(Modifier.width(8.dp))
+                Text(if (selectedFolder == null) "Escolher pasta" else "Trocar pasta", color = Bg)
+            }
+            if (selectedFolder != null) {
+                TextButton(onClick = onClearFolder) {
+                    Text("Remover pasta selecionada", color = Muted)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Text("A autorização da pasta fica salva no aparelho. A leitura das músicas dessa pasta será integrada à biblioteca na próxima etapa.", color = Muted, fontSize = 12.sp)
 }
 
 @Composable
