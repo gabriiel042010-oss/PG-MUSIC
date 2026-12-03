@@ -301,7 +301,19 @@ fun PgMusicApp() {
                     }
                 }
                 when(tab) {
-                    "Início" -> HomeScreen(selectedSong, tracks.size) { tab = "Músicas" }
+                    "Início" -> HomeScreen(
+                        song = selectedSong,
+                        artist = tracks.getOrNull(currentIndex)?.artist ?: "Escolha uma música da biblioteca",
+                        count = tracks.size,
+                        isPlaying = isPlaying,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        onPlayPause = { if (isPlaying) player?.pause() else player?.play() },
+                        onPrevious = { startTrack(currentIndex - 1) },
+                        onNext = { startTrack(currentIndex + 1) },
+                        onSeek = { player?.seekTo(it) },
+                        onLibrary = { tab = "Músicas" }
+                    )
                     "Músicas" -> LibraryScreen(
                         tracks = tracks,
                         permissionGranted = permissionGranted || selectedFolder != null,
@@ -338,10 +350,50 @@ fun PgMusicApp() {
 }
 
 @Composable
-private fun HomeScreen(song: String, count: Int, onLibrary: () -> Unit) {
+private fun HomeScreen(
+    song: String,
+    artist: String,
+    count: Int,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onLibrary: () -> Unit
+) {
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(18.dp))
+    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF21172F)),shape=RoundedCornerShape(24.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+            Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
+            Spacer(Modifier.height(14.dp))
+            Surface(color=Color(0xFF34214F),shape=RoundedCornerShape(26.dp),modifier=Modifier.size(148.dp)) {
+                Box(contentAlignment=Alignment.Center) {
+                    Icon(Icons.Default.Album,null,tint=Purple,modifier=Modifier.size(94.dp))
+                    Icon(Icons.Default.GraphicEq,null,tint=Color.White.copy(alpha=0.85f),modifier=Modifier.size(42.dp))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1)
+            Text(artist,color=Muted,fontSize=12.sp,maxLines=1)
+            Slider(value=if(durationMs>0) positionMs.coerceIn(0L,durationMs).toFloat() else 0f,onValueChange={onSeek(it.toLong())},valueRange=0f..durationMs.coerceAtLeast(1L).toFloat(),enabled=durationMs>0,modifier=Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                Text(formatTime(positionMs),color=Muted,fontSize=10.sp)
+                Text(formatTime(durationMs),color=Muted,fontSize=10.sp)
+            }
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                IconButton(onClick=onPrevious) { Icon(Icons.Default.SkipPrevious,null,tint=Color.White,modifier=Modifier.size(34.dp)) }
+                FilledIconButton(onClick=onPlayPause,modifier=Modifier.size(62.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=Purple,contentColor=Bg)) {
+                    Icon(if(isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,null,modifier=Modifier.size(36.dp))
+                }
+                IconButton(onClick=onNext) { Icon(Icons.Default.SkipNext,null,tint=Color.White,modifier=Modifier.size(34.dp)) }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Text("BIBLIOTECA DO DISPOSITIVO", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
@@ -353,7 +405,7 @@ private fun HomeScreen(song: String, count: Int, onLibrary: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("$count músicas encontradas", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(song, color = Muted, fontSize = 12.sp, maxLines = 1)
+                    Text("Biblioteca disponível no dispositivo", color = Muted, fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
