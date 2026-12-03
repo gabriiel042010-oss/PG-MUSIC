@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.media.MediaMetadataRetriever
+import androidx.documentfile.provider.DocumentFile
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -850,80 +851,77 @@ private suspend fun loadAudioTracks(
             val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
-                val uri = Uri.withAppendedPath(collection, id.toString())
-                var genre = "Gênero desconhecido"
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, uri)
-                    genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: genre
-                } catch (_: Exception) {
-                } finally {
-                    runCatching { retriever.release() }
-                }
-                found.add(AudioTrack(
-                    uri.toString(),
-                    cursor.getString(titleCol) ?: "Faixa sem título",
+                val mediaUri = Uri.withAppendedPath(collection, id.toString())
+                val metadata = readAudioMetadata(context, mediaUri, cursor.getString(titleCol) ?: "Faixa sem título",
                     cursor.getString(artistCol) ?: "Artista desconhecido",
-                    cursor.getString(albumCol) ?: "Álbum desconhecido",
-                    genre
-                ))
+                    cursor.getString(albumCol) ?: "Álbum desconhecido")
+                found.add(AudioTrack(mediaUri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth))
             }
         }
     } else {
-        val treeId = DocumentsContract.getTreeDocumentId(folderUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(folderUri, treeId)
-        collectAudioDocuments(context, folderUri, childrenUri, found, mutableSetOf(), 0)
+        val root = DocumentFile.fromTreeUri(context, folderUri)
+            ?: throw IllegalStateException("Não foi possível abrir a pasta selecionada.")
+        collectAudioFilesRecursively(context, root, found, mutableSetOf(), 0)
     }
     found.distinctBy { it.uri }.sortedBy { it.title.lowercase() }
 }
 
-private fun collectAudioDocuments(
+private fun collectAudioFilesRecursively(
     context: android.content.Context,
-    treeUri: Uri,
-    childrenUri: Uri,
+    directory: DocumentFile,
     output: MutableList<AudioTrack>,
     visitedDirectories: MutableSet<String>,
     depth: Int
 ) {
-    if (depth > 20 || !visitedDirectories.add(childrenUri.toString())) return
-    val projection = arrayOf(
-        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        DocumentsContract.Document.COLUMN_MIME_TYPE
-    )
-    context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-        val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-        val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-        while (cursor.moveToNext()) {
-            val documentId = cursor.getString(idColumn)
-            val name = cursor.getString(nameColumn) ?: "Faixa sem título"
-            val mime = cursor.getString(mimeColumn) ?: ""
-            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                val nested = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-                collectAudioDocuments(context, treeUri, nested, output, visitedDirectories, depth + 1)
-            } else if (mime.startsWith("audio/") || name.substringAfterLast('.', "").lowercase() in setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma")) {
-                val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-                val retriever = MediaMetadataRetriever()
-                var title = name.substringBeforeLast('.').ifBlank { name }
-                var artist = "Artista desconhecido"
-                var album = "Álbum desconhecido"
-                var genre = "Gênero desconhecido"
-                try {
-                    retriever.setDataSource(context, fileUri)
-                    title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: title
-                    artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: artist
-                    album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: album
-                    genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: genre
-                } catch (_: Exception) {
-                } finally {
-                    runCatching { retriever.release() }
-                }
-                output.add(AudioTrack(fileUri.toString(), title, artist, album, genre))
+    if (depth > 30 || !visitedDirectories.add(directory.uri.toString())) return
+    val children = directory.listFiles()
+    for (child in children) {
+        if (child.isDirectory) {
+            collectAudioFilesRecursively(context, child, output, visitedDirectories, depth + 1)
+        } else if (child.isFile) {
+            val name = child.name ?: "Faixa sem título"
+            val extension = name.substringAfterLast('.', "").lowercase()
+            val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
+            val mime = child.type ?: context.contentResolver.getType(child.uri).orEmpty()
+            if (mime.startsWith("audio/") || extension in supportedExtensions) {
+                val metadata = readAudioMetadata(
+                    context, child.uri, name.substringBeforeLast('.').ifBlank { name },
+                    "Artista desconhecido", "Álbum desconhecido"
+                )
+                output.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth))
             }
         }
     }
 }
+
+private fun readAudioMetadata(
+    context: android.content.Context,
+    uri: Uri,
+    fallbackTitle: String,
+    fallbackArtist: String,
+    fallbackAlbum: String
+): QuadrupleAudioMetadata {
+    var title = fallbackTitle
+    var artist = fallbackArtist
+    var album = fallbackAlbum
+    var genre = "Gênero desconhecido"
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(context, uri)
+        title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: title
+        artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: artist
+        album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: album
+        genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: genre
+    } catch (_: Exception) {
+    } finally {
+        runCatching { retriever.release() }
+    }
+    return QuadrupleAudioMetadata(title, artist, album, genre)
+}
+
+private data class QuadrupleAudioMetadata(
+    val first: String, val second: String, val third: String, val fourth: String
+)
 
 private fun formatTime(milliseconds: Long): String {
     val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
