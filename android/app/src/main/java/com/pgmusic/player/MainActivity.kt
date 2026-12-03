@@ -79,7 +79,7 @@ fun PgMusicApp() {
                 isPlaying = playing
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val index = player.currentMediaItemIndex
+                val index = activePlayer.currentMediaItemIndex
                 if (index in latestTracks.indices) {
                     currentIndex = index
                     selectedSong = latestTracks[index].title
