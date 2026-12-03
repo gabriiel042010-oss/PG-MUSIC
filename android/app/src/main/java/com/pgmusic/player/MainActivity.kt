@@ -51,18 +51,19 @@ fun PgMusicApp() {
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
+    val latestTracks by rememberUpdatedState(tracks)
     val context = androidx.compose.ui.platform.LocalContext.current
     val player = remember(context) { ExoPlayer.Builder(context).build() }
-    DisposableEffect(player, tracks) {
+    DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val index = player.currentMediaItemIndex
-                if (index in tracks.indices) {
+                if (index in latestTracks.indices) {
                     currentIndex = index
-                    selectedSong = tracks[index].title
+                    selectedSong = latestTracks[index].title
                 }
             }
         }
