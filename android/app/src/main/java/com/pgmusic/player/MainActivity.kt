@@ -343,7 +343,7 @@ fun PgMusicApp() {
                     "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
-                    else -> SettingsScreen(context, sleepTimerMinutes, sleepTimerRemaining) { sleepTimerMinutes = it }
+                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { sleepTimerMinutes = it }
                 }
             }
         }
@@ -863,10 +863,12 @@ private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> U
 @Composable
 private fun SettingsScreen(
     context: android.content.Context,
+    player: MediaController?,
     timerMinutes: Int,
     timerRemaining: Long,
     onTimerChange: (Int) -> Unit
 ) {
+    var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
     var volume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }; val max=remember{audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
     var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
@@ -888,6 +890,22 @@ private fun SettingsScreen(
                 }
             }
             TextButton(onClick={onTimerChange(0)},enabled=timerMinutes>0) { Text("Cancelar temporizador",color=Purple) }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Velocidade de reprodução",color=Color.White,fontWeight=FontWeight.SemiBold)
+            Text("Ajuste a velocidade sem alterar a fila.",color=Muted,fontSize=12.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                listOf(0.75f,1f,1.25f,1.5f,1.75f,2f).forEach { speed ->
+                    val label = if(speed==1f) "1x" else "${speed}x"
+                    OutlinedButton(onClick={playbackSpeed=speed;player?.setPlaybackSpeed(speed)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
+                        Text(label,fontSize=10.sp,color=if(playbackSpeed==speed) Purple else Color.White)
+                    }
+                }
+            }
+            Text("Velocidade atual: ${playbackSpeed}x",color=Purple,fontSize=12.sp)
         }
     }
     Spacer(Modifier.height(12.dp))
