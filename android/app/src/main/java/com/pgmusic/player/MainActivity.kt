@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.setContent
@@ -49,19 +50,40 @@ fun PgMusicApp() {
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
     var currentIndex by remember { mutableIntStateOf(-1) }
+    var isPlaying by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val player = remember(context) { ExoPlayer.Builder(context).build() }
-    DisposableEffect(player) { onDispose { player.release() } }
+    DisposableEffect(player, tracks) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val index = player.currentMediaItemIndex
+                if (index in tracks.indices) {
+                    currentIndex = index
+                    selectedSong = tracks[index].title
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
     fun startTrack(index: Int) {
         if (tracks.isEmpty()) return
         val safeIndex = ((index % tracks.size) + tracks.size) % tracks.size
-        val track = tracks[safeIndex]
-        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id)
-        player.setMediaItem(MediaItem.fromUri(uri))
+        val mediaItems = tracks.map { track ->
+            val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id)
+            MediaItem.fromUri(uri)
+        }
+        player.setMediaItems(mediaItems, safeIndex, 0L)
         player.prepare()
         player.play()
         currentIndex = safeIndex
-        selectedSong = track.title
+        selectedSong = tracks[safeIndex].title
     }
     var permissionGranted by remember(context) {
         mutableStateOf(
@@ -120,7 +142,7 @@ fun PgMusicApp() {
                                 Text(tracks.getOrNull(currentIndex)?.artist ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
                             }
                             IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
-                            IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
+                            IconButton(onClick = { if (isPlaying) player.pause() else player.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
                             IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
                         }
                     }
