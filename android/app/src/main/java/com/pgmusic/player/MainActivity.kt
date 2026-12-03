@@ -857,11 +857,15 @@ private fun PlaylistScreen(
     var renaming by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     var validationMessage by remember { mutableStateOf<String?>(null) }
+    var playlistSearch by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<String?>(null) }
     fun save(next: List<SavedPlaylist>) { lists=next; writePlaylists(prefs,next) }
-    val orderedLists = lists.sortedBy { it.name.lowercase() }
+    val orderedLists = lists.filter { it.name.contains(playlistSearch,true) }.sortedBy { it.name.lowercase() }
     Text("Suas playlists",color=Color.White,fontSize=25.sp)
     Text("Listas salvas neste aparelho",color=Muted,fontSize=13.sp)
     Spacer(Modifier.height(12.dp))
+    OutlinedTextField(value=playlistSearch,onValueChange={playlistSearch=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("Buscar playlist",color=Muted)},leadingIcon={Icon(Icons.Default.Search,null,tint=Purple)},trailingIcon={if(playlistSearch.isNotEmpty()) IconButton(onClick={playlistSearch=""}){Icon(Icons.Default.Close,"Limpar busca",tint=Muted)}},shape=RoundedCornerShape(12.dp))
+    Spacer(Modifier.height(8.dp))
     Button(onClick={creating=true;validationMessage=null},colors=ButtonDefaults.buttonColors(containerColor=Purple)){ Icon(Icons.Default.Add,null,tint=Bg); Text("Criar playlist",color=Bg) }
     if(lists.isEmpty()) Text("Você ainda não criou playlists.",color=Muted)
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=18.dp)){ items(orderedLists,key={it.name}){ p ->
@@ -870,12 +874,12 @@ private fun PlaylistScreen(
         Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){ Column(Modifier.fillMaxWidth().padding(12.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){ Column(Modifier.weight(1f)){
                 Text(p.name,color=Color.White,fontWeight=FontWeight.Bold)
-                Text(songs.size.toString()+" músicas disponíveis",color=Muted,fontSize=12.sp)
+                Text(songs.size.toString()+" músicas disponíveis"+if(songs.any{it.durationMs>0L})" • "+formatTime(songs.sumOf{it.durationMs}) else "",color=Muted,fontSize=12.sp)
                 if(unavailable>0) Text("$unavailable arquivos não encontrados",color=Color(0xFFFFB45C),fontSize=11.sp)
             }
                 IconButton(onClick={adding=p.name}){Icon(Icons.Default.Add,"Adicionar",tint=Purple)}
                 IconButton(onClick={renameText=p.name;renaming=p.name}){Icon(Icons.Default.Edit,"Renomear",tint=Purple)}
-                IconButton(onClick={save(lists.filterNot{it.name==p.name})}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)}
+                IconButton(onClick={deleteTarget=p.name}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick={onPlayPlaylist(songs,0)},enabled=songs.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)) {
@@ -904,6 +908,9 @@ private fun PlaylistScreen(
         if(n.isNotEmpty()&&lists.none{it.name.equals(n,true)&&it.name!=oldName})save(lists.map{if(it.name==oldName)it.copy(name=n)else it})
         renaming=null
     }){Text("Salvar")}},dismissButton={TextButton(onClick={renaming=null}){Text("Cancelar")}})}
+    deleteTarget?.let { target ->
+        AlertDialog(onDismissRequest={deleteTarget=null},title={Text("Excluir playlist?")},text={Text("A playlist \"$target\" será removida. Os arquivos de música não serão apagados.")},confirmButton={TextButton(onClick={save(lists.filterNot{it.name==target});deleteTarget=null}){Text("Excluir")}},dismissButton={TextButton(onClick={deleteTarget=null}){Text("Cancelar")}})
+    }
     adding?.let{target->AlertDialog(onDismissRequest={adding=null},title={Text("Adicionar músicas")},text={LazyColumn(Modifier.heightIn(max=400.dp)){items(tracks,key={it.uri}){song->val has=lists.firstOrNull{it.name==target}?.uris?.contains(song.uri)==true;TextButton(enabled=!has,onClick={save(lists.map{p->if(p.name==target&&!p.uris.contains(song.uri))p.copy(uris=p.uris+song.uri)else p})},modifier=Modifier.fillMaxWidth()){Icon(if(has)Icons.Default.Check else Icons.Default.Add,null,tint=Purple);Text(song.title,color=Color.White,maxLines=1)}}}},confirmButton={TextButton(onClick={adding=null}){Text("Concluir")}})}
 }
 @Composable
