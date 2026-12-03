@@ -36,6 +36,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -386,16 +387,33 @@ fun PgMusicApp() {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
+                var showUpdates by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = RoundedCornerShape(14.dp), color = Purple, modifier = Modifier.size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = Bg, modifier = Modifier.size(28.dp)) }
                     }
                     Spacer(Modifier.width(12.dp))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text("PG MUSIC", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                         Text("Seu som. Do seu jeito.", color = Muted, fontSize = 12.sp)
                     }
+                    IconButton(onClick = { showUpdates = true }) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = "Atualizações", tint = Purple, modifier = Modifier.size(26.dp))
+                    }
                 }
+                if (showUpdates) AlertDialog(
+                    onDismissRequest = { showUpdates = false },
+                    icon = { Icon(Icons.Default.SystemUpdate, null, tint = Purple) },
+                    title = { Text("Atualizações do PG MUSIC") },
+                    text = { Text("Versão instalada: 0.4.0\\n\\nVeja as novidades e versões disponíveis na página oficial do projeto.", color = Muted) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showUpdates = false
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/gabriiel042010-oss/PG-MUSIC/releases"))) }
+                        }) { Text("Ver atualizações", color = Purple) }
+                    },
+                    dismissButton = { TextButton(onClick = { showUpdates = false }) { Text("Fechar", color = Muted) } }
+                )
                 when(tab) {
                     "Início" -> HomeScreen(
                         song = selectedSong,
@@ -1069,22 +1087,44 @@ private fun SettingsScreen(
         }
     }
     Spacer(Modifier.height(12.dp))
-    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Volume master PG MUSIC",color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
-                Text("${(masterVolume*100).toInt()}%",color=Purple,fontWeight=FontWeight.Bold)
+                Column(Modifier.weight(1f)) {
+                    Text("MESA DE SOM",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Black,letterSpacing=2.sp)
+                    Text("Controle geral de volume",color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
+                }
+                Icon(Icons.Default.Tune,null,tint=Purple,modifier=Modifier.size(25.dp))
             }
-            Text("Controle de volume próprio do player, independente do volume do Android.",color=Muted,fontSize=12.sp)
-            Slider(value=masterVolume.coerceIn(0f,1f),onValueChange={masterVolume=it;player?.volume=it},valueRange=0f..1f)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("Mudo",color=Muted,fontSize=10.sp)
-                Text("Máximo",color=Muted,fontSize=10.sp)
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text("PG MASTER",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
+                    Box(Modifier.width(58.dp).height(142.dp),contentAlignment=Alignment.Center) {
+                        Slider(value=masterVolume.coerceIn(0f,1f),onValueChange={masterVolume=it;player?.volume=it},valueRange=0f..1f,modifier=Modifier.width(132.dp).height(34.dp).rotate(270f))
+                    }
+                    Text("${(masterVolume*100).toInt()}%",color=Purple,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                    Text("PLAYER",color=Muted,fontSize=9.sp)
+                }
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text("VOLUME DO SISTEMA",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
+                    Box(Modifier.width(58.dp).height(142.dp),contentAlignment=Alignment.Center) {
+                        Slider(value=volume.coerceIn(0f,max.toFloat()),onValueChange={volume=it;audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,it.toInt(),0)},valueRange=0f..max.toFloat(),modifier=Modifier.width(132.dp).height(34.dp).rotate(270f))
+                    }
+                    Text("${(volume.toInt()*100/max)}%",color=Purple,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                    Text("ANDROID",color=Muted,fontSize=9.sp)
+                }
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text("SAÍDA",color=Color.White,fontSize=10.sp,fontWeight=FontWeight.Bold)
+                    IconButton(onClick={masterVolume=if(masterVolume>0f) 0f else 1f;player?.volume=masterVolume}) {
+                        Icon(if(masterVolume<=0f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,null,tint=Purple,modifier=Modifier.size(34.dp))
+                    }
+                    Text(if(masterVolume<=0f) "MUDO" else "ATIVO",color=Muted,fontSize=9.sp)
+                }
             }
+            Text("Ajuste independente do player e do volume de mídia do Android.",color=Muted,fontSize=11.sp)
         }
     }
-    Spacer(Modifier.height(12.dp))
-    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Volume de mídia",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Ajusta o volume geral de áudio do Android.",color=Muted,fontSize=12.sp);Slider(value=volume.coerceIn(0f,max.toFloat()),onValueChange={volume=it;audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,it.toInt(),0)},valueRange=0f..max.toFloat());Text(volume.toInt().toString()+" / "+max,color=Purple,fontSize=12.sp)}}
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp))
     EqualizerSettings(context)
@@ -1173,7 +1213,18 @@ private fun EqualizerSettings(context: android.content.Context) {
             }
         }
         Divider(color=Muted.copy(alpha=0.2f))
-        labels.forEachIndexed { i,label -> Row(verticalAlignment=Alignment.CenterVertically) { Text(label,color=Muted,fontSize=11.sp,modifier=Modifier.width(48.dp)); Slider(value=bands[i],onValueChange={v->bands[i]=v;prefs.edit().putFloat("band_"+i,v).apply()},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.weight(1f)); Text((if(bands[i]>0) "+" else "")+bands[i].toInt()+" dB",color=Purple,fontSize=10.sp,modifier=Modifier.width(42.dp)) } }
+        Text("MIXAGEM POR FREQUÊNCIA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+        Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.Bottom) {
+            labels.forEachIndexed { i,label ->
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text((if(bands[i]>0) "+" else "")+bands[i].toInt(),color=if(bands[i]==0f) Muted else Purple,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                    Box(Modifier.width(25.dp).height(116.dp),contentAlignment=Alignment.Center) {
+                        Slider(value=bands[i],onValueChange={v->bands[i]=v;prefs.edit().putFloat("band_"+i,v).apply()},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.width(108.dp).height(25.dp).rotate(270f))
+                    }
+                    Text(label.replace(" ","\\n"),color=Muted,fontSize=8.sp,lineHeight=9.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
         Text("O número de bandas físicas pode variar conforme o aparelho.",color=Muted,fontSize=11.sp)
         TextButton(onClick={for(i in 0 until 10) bands[i]=0f; val e=prefs.edit().putBoolean("enabled",false); for(i in 0 until 10)e.putFloat("band_"+i,0f);e.apply();enabled=false}) { Text("Redefinir equalizador",color=Purple) }
     } }
