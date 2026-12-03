@@ -7,6 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,7 +48,21 @@ fun PgMusicApp() {
     var tab by remember { mutableStateOf("Início") }
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
+    var currentIndex by remember { mutableIntStateOf(-1) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val player = remember(context) { ExoPlayer.Builder(context).build() }
+    DisposableEffect(player) { onDispose { player.release() } }
+    fun startTrack(index: Int) {
+        if (tracks.isEmpty()) return
+        val safeIndex = ((index % tracks.size) + tracks.size) % tracks.size
+        val track = tracks[safeIndex]
+        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id)
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.play()
+        currentIndex = safeIndex
+        selectedSong = track.title
+    }
     var permissionGranted by remember(context) {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -94,6 +111,20 @@ fun PgMusicApp() {
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Purple, background = Bg, surface = Panel)) {
         Scaffold(containerColor = Bg, bottomBar = {
+            Column {
+                if (currentIndex >= 0) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(tracks.getOrNull(currentIndex)?.artist ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                            }
+                            IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
+                            IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) { Icon(if (player.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
+                            IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
+                        }
+                    }
+                }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
                 listOf("Início", "Músicas", "Pastas", "Playlists", "Ajustes").forEach { name ->
                     val icon = when(name) {
@@ -106,6 +137,7 @@ fun PgMusicApp() {
                     NavigationBarItem(selected = tab == name, onClick = { tab = name },
                         icon = { Icon(icon, contentDescription = name) }, label = { Text(name, fontSize = 10.sp) })
                 }
+            }
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
@@ -123,7 +155,7 @@ fun PgMusicApp() {
                     "Início" -> HomeScreen(selectedSong, tracks.size) { tab = "Músicas" }
                     "Músicas" -> LibraryScreen(tracks, permissionGranted,
                         onRequestPermission = { permissionLauncher.launch(permission) },
-                        onSelect = { selectedSong = it.title })
+                        onSelect = { track -> startTrack(tracks.indexOf(track)) })
                     "Pastas" -> SimpleScreen("Pastas do dispositivo", "A seleção manual de pastas será adicionada em seguida.", Icons.Default.FolderOpen)
                     "Playlists" -> SimpleScreen("Suas playlists", "Aqui você poderá criar e organizar suas listas.", Icons.Default.QueueMusic)
                     else -> SimpleScreen("Configurações", "Busca automática • Escolher pastas • Equalizador", Icons.Default.Tune)
