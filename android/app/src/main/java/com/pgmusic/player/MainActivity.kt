@@ -337,7 +337,9 @@ fun PgMusicApp() {
                 when(tab) {
                     "Início" -> HomeScreen(
                         song = selectedSong,
-                        artist = tracks.getOrNull(currentIndex)?.artist ?: "Escolha uma música da biblioteca",
+                        artist = player?.currentMediaItem?.mediaMetadata?.artist?.toString()
+                            ?: tracks.getOrNull(currentIndex)?.artist
+                            ?: "Escolha uma música da biblioteca",
                         count = tracks.size,
                         isPlaying = isPlaying,
                         positionMs = positionMs,
