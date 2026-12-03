@@ -57,6 +57,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun PgMusicApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val savedSleepSeconds = remember(context) {
+        val deadline = context.getSharedPreferences("pg_music_playback", android.content.Context.MODE_PRIVATE)
+            .getLong("sleep_deadline_ms", 0L)
+        ((deadline - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+    }
     var tab by remember { mutableStateOf("Início") }
     var searchQuery by remember { mutableStateOf("") }
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
@@ -71,10 +77,9 @@ fun PgMusicApp() {
     var libraryError by remember { mutableStateOf<String?>(null) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
-    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
-    var sleepTimerRemaining by remember { mutableLongStateOf(0L) }
+    var sleepTimerMinutes by remember(context) { mutableIntStateOf(if (savedSleepSeconds > 0L) ((savedSleepSeconds + 59L) / 60L).toInt() else 0) }
+    var sleepTimerRemaining by remember(context) { mutableLongStateOf(savedSleepSeconds) }
     val latestTracks by rememberUpdatedState(tracks)
-    val context = androidx.compose.ui.platform.LocalContext.current
     var selectedFolder by remember(context) {
         mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
             .getString("music_folder_uri", null)?.let(Uri::parse))
@@ -147,7 +152,7 @@ fun PgMusicApp() {
 
     LaunchedEffect(sleepTimerMinutes, player) {
         if (sleepTimerMinutes > 0) {
-            var remaining = sleepTimerMinutes * 60L
+            var remaining = if (sleepTimerRemaining > 0L) sleepTimerRemaining else sleepTimerMinutes * 60L
             sleepTimerRemaining = remaining
             while (remaining > 0L) {
                 delay(1000L)
@@ -378,6 +383,7 @@ fun PgMusicApp() {
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
                     else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { minutes ->
                         sleepTimerMinutes = minutes
+                        sleepTimerRemaining = minutes * 60L
                         context.startService(Intent(context, PlaybackService::class.java)
                             .setAction("com.pgmusic.player.SET_SLEEP_TIMER")
                             .putExtra("minutes", minutes))
