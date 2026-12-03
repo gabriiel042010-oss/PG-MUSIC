@@ -35,7 +35,7 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Acesso à biblioteca de áudio ou autorização para a pasta escolhida.
 - O equalizador depende dos efeitos de áudio disponíveis no aparelho.
 
-### Revisão técnica v0.5.5
+### Revisão técnica v0.5.6
 
 - A seleção de uma faixa valida o índice antes de iniciar a reprodução, evitando que um índice inválido selecione acidentalmente a última música.
 - A fila e a reprodução em sequência eliminam URIs repetidos na mesma solicitação.
@@ -53,4 +53,4 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 
 ## Download do APK Android
 
-O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.5.5`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
+O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.5.6`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
