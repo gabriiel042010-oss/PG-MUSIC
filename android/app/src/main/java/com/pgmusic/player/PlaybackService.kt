@@ -1,6 +1,14 @@
 package com.pgmusic.player
 
 import android.media.audiofx.Equalizer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -13,6 +21,39 @@ import androidx.media3.session.MediaSessionService
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private val queuePrefs by lazy { getSharedPreferences("pg_music_playback", MODE_PRIVATE) }
+    private val stateHandler = Handler(Looper.getMainLooper())
+    private val saveStateRunnable = object : Runnable {
+        override fun run() {
+            val activePlayer = mediaSession?.player
+            if (activePlayer != null) savePlaybackState(activePlayer)
+            stateHandler.postDelayed(this, if (activePlayer?.isPlaying == true) 5000L else 15000L)
+        }
+    }
+    private val playbackStateListener = object : Player.Listener {
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            mediaSession?.player?.let { savePlaybackState(it) }
+        }
+    }
     private var equalizer: Equalizer? = null
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
     private val eqListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyEqualizerSettings() }
@@ -29,8 +70,11 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this, renderersFactory).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         }
+        restorePlaybackState(player)
+        player.addListener(playbackStateListener)
         mediaSession = MediaSession.Builder(this, player).build()
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
+        stateHandler.postDelayed(saveStateRunnable, 5000L)
         if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
     }
     private fun attachEqualizer(sessionId: Int) {
@@ -52,12 +96,70 @@ class PlaybackService : MediaSessionService() {
             effect.setEnabled(eqPrefs.getBoolean("enabled",false))
         }
     }
+    private fun restorePlaybackState(player: ExoPlayer) {
+        val raw = queuePrefs.getString("queue_json", null) ?: return
+        runCatching {
+            val array = JSONArray(raw)
+            val items = ArrayList<MediaItem>(array.length())
+            for (index in 0 until array.length()) {
+                val item = array.getJSONObject(index)
+                val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: continue
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(item.optString("title").ifBlank { "Faixa sem título" })
+                    .setArtist(item.optString("artist"))
+                    .setAlbumTitle(item.optString("album"))
+                    .build()
+                items.add(MediaItem.Builder().setUri(Uri.parse(uri)).setMediaMetadata(metadata).build())
+            }
+            if (items.isEmpty()) return
+            val currentIndex = queuePrefs.getInt("current_index", 0).coerceIn(0, items.lastIndex)
+            val position = queuePrefs.getLong("position_ms", 0L).coerceAtLeast(0L)
+            player.setMediaItems(items, currentIndex, position)
+            player.shuffleModeEnabled = queuePrefs.getBoolean("shuffle_enabled", false)
+            player.repeatMode = queuePrefs.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
+                .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+            player.prepare()
+            player.playWhenReady = queuePrefs.getBoolean("was_playing", false)
+        }
+    }
+
+    private fun savePlaybackState(player: Player) {
+        runCatching {
+            val array = JSONArray()
+            for (index in 0 until player.mediaItemCount) {
+                val item = player.getMediaItemAt(index)
+                val uri = item.localConfiguration?.uri?.toString() ?: continue
+                val metadata = item.mediaMetadata
+                array.put(JSONObject().apply {
+                    put("uri", uri)
+                    put("title", metadata.title?.toString().orEmpty())
+                    put("artist", metadata.artist?.toString().orEmpty())
+                    put("album", metadata.albumTitle?.toString().orEmpty())
+                })
+            }
+            queuePrefs.edit()
+                .putString("queue_json", array.toString())
+                .putInt("current_index", player.currentMediaItemIndex.coerceAtLeast(0))
+                .putLong("position_ms", player.currentPosition.coerceAtLeast(0L))
+                .putBoolean("shuffle_enabled", player.shuffleModeEnabled)
+                .putInt("repeat_mode", player.repeatMode)
+                .putBoolean("was_playing", player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+                .apply()
+        }
+    }
+
     override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        mediaSession?.player?.let { savePlaybackState(it) }
         val activePlayer=mediaSession?.player
         if(activePlayer==null||!activePlayer.isPlaying) stopSelf()
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
     override fun onDestroy() {
+        stateHandler.removeCallbacks(saveStateRunnable)
+        mediaSession?.player?.let {
+            savePlaybackState(it)
+            it.removeListener(playbackStateListener)
+        }
         eqPrefs.unregisterOnSharedPreferenceChangeListener(eqListener)
         runCatching { equalizer?.release() }; equalizer=null
         mediaSession?.run { val p=player; release(); p.release() }; mediaSession=null
