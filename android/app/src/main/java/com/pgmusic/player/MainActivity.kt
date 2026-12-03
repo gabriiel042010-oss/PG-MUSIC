@@ -893,7 +893,9 @@ private fun FolderScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var folderStack by remember(selectedFolder) { mutableStateOf(emptyList<DocumentFile>()) }
-    val rootDirectory = remember(context, selectedFolder) { selectedFolder?.let { DocumentFile.fromTreeUri(context, it) } }
+    val rootDirectory = remember(context, selectedFolder) {
+        selectedFolder?.let { uri -> runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull() }
+    }
     val currentDirectory = folderStack.lastOrNull() ?: rootDirectory
     var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var folderTracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
@@ -902,171 +904,251 @@ private fun FolderScreen(
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(currentDirectory, refreshVersion) {
+    LaunchedEffect(currentDirectory?.uri?.toString(), refreshVersion) {
         selectedFolderUris = emptySet()
         loading = true
         folderError = null
         childFolders = emptyList()
         folderTracks = emptyList()
-        try {
-            val directory = currentDirectory
-            if (directory == null) {
-                folderError = "Escolha uma pasta principal para visualizar suas subpastas."
-            } else {
-                val result = withContext(Dispatchers.IO) {
-                    // Keep folder browsing lightweight: querying full media metadata for every
-                    // child can crash on providers/devices with large directories. Use the
-                    // filename in the browser and let Media3 resolve tags when playback starts.
+        val directory = currentDirectory
+        if (directory == null) {
+            folderError = if (selectedFolder == null) null else "A pasta salva não está mais disponível. Selecione-a novamente."
+            loading = false
+        } else {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
                     val children = directory.listFiles().toList()
-                    val folders = children.filter { child ->
-                        runCatching { child.isDirectory }.getOrDefault(false)
+                    val folders = children.filter { item ->
+                        runCatching { item.isDirectory && item.canRead() }.getOrDefault(false)
                     }.sortedBy { it.name.orEmpty().lowercase() }
-                    val audio = mutableListOf<AudioTrack>()
                     val supported = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
-                    for (file in children) {
-                        if (!runCatching { file.isFile }.getOrDefault(false)) continue
-                        val name = runCatching { file.name }.getOrNull() ?: continue
-                        val extension = name.substringAfterLast('.', "").lowercase()
-                        val mime = runCatching {
-                            file.type ?: context.contentResolver.getType(file.uri).orEmpty()
-                        }.getOrDefault("")
-                        if (mime.startsWith("audio/") || extension in supported) {
+                    val audio = children.mapNotNull { file ->
+                        runCatching {
+                            if (!file.isFile || !file.canRead()) return@runCatching null
+                            val name = file.name ?: return@runCatching null
+                            val extension = name.substringAfterLast('.', "").lowercase()
+                            val mime = file.type ?: context.contentResolver.getType(file.uri).orEmpty()
+                            if (!mime.startsWith("audio/") && extension !in supported) return@runCatching null
                             val title = name.substringBeforeLast('.').ifBlank { name }
-                            audio.add(AudioTrack(
-                                file.uri.toString(), title, "Artista desconhecido",
-                                "Álbum desconhecido", "Gênero desconhecido", 0L
-                            ))
-                        }
-                    }
-                    Pair(folders, audio.distinctBy { it.uri }.sortedBy { it.title.lowercase() })
+                            AudioTrack(file.uri.toString(), title, "Artista desconhecido", "Álbum desconhecido", "Gênero desconhecido", 0L)
+                        }.getOrNull()
+                    }.filterNotNull().distinctBy { it.uri }.sortedBy { it.title.lowercase() }
+                    Pair(folders, audio)
                 }
-                childFolders = result.first
-                folderTracks = result.second
             }
-        } catch (_: Exception) {
-            folderError = "Não foi possível abrir esta pasta. Tente selecionar a pasta principal novamente."
-        } finally { loading = false }
+            result.onSuccess { (folders, audio) ->
+                childFolders = folders
+                folderTracks = audio
+            }.onFailure {
+                folderError = "Não foi possível acessar este diretório. Verifique a permissão ou escolha a pasta novamente."
+            }
+            loading = false
+        }
     }
 
-    val currentFolderName = currentDirectory?.name ?: "Pasta principal"
+    val currentFolderName = currentDirectory?.name ?: "Armazenamento"
     val visibleFolders = childFolders.filter { folderSearch.isBlank() || it.name.orEmpty().contains(folderSearch, true) }
-    val visibleTracks = folderTracks.filter { folderSearch.isBlank() || it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) || it.album.contains(folderSearch, true) }
+    val visibleTracks = folderTracks.filter {
+        folderSearch.isBlank() || it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true)
+    }
+    val selectedTracks = visibleTracks.filter { it.uri in selectedFolderUris }
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Pastas", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("Sua biblioteca organizada por diretórios", color = Muted, fontSize = 12.sp)
+                Text("Navegue e selecione suas músicas", color = Muted, fontSize = 12.sp)
             }
             IconButton(onClick = onRefresh, enabled = selectedFolder != null && !loading) {
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), color = Purple, strokeWidth = 2.dp)
                 else Icon(Icons.Default.Refresh, "Atualizar", tint = Purple)
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+
         if (selectedFolder == null) {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Nenhuma pasta selecionada", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("Escolha a pasta que contém suas músicas e subpastas.", color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = onChooseFolder, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                        Icon(Icons.Default.FolderOpen, null, tint = Bg)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Escolher pasta principal", color = Bg)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(76.dp).background(Color(0xFF2B1D3B), RoundedCornerShape(22.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.FolderOpen, null, tint = Purple, modifier = Modifier.size(42.dp))
                     }
+                    Spacer(Modifier.height(14.dp))
+                    Text("Escolha onde estão suas músicas", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Selecione o armazenamento ou uma pasta. O Android vai liberar acesso para o PG MUSIC.",
+                        color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = onChooseFolder,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Purple),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.FolderOpen, null, tint = Bg)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Selecionar armazenamento", color = Bg, fontWeight = FontWeight.Bold)
+                    }
+                    Text("Você poderá navegar pelas subpastas e marcar faixas individualmente.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (folderStack.isNotEmpty()) {
-                    IconButton(onClick = { folderStack = folderStack.dropLast(1) }) { Icon(Icons.Default.ArrowBack, "Voltar", tint = Purple) }
-                } else Icon(Icons.Default.FolderOpen, null, tint = Purple, modifier = Modifier.padding(start = 8.dp).size(22.dp))
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(currentFolderName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(if (folderStack.isEmpty()) "PASTA PRINCIPAL" else folderStack.joinToString("  /  ") { it.name ?: "Pasta" }, color = Muted, fontSize = 10.sp, maxLines = 1)
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { if (folderStack.isNotEmpty()) folderStack = folderStack.dropLast(1) },
+                            enabled = folderStack.isNotEmpty()
+                        ) {
+                            Icon(Icons.Default.ArrowBack, "Voltar", tint = if (folderStack.isNotEmpty()) Purple else Muted)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(currentFolderName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(
+                                if (folderStack.isEmpty()) "ARMAZENAMENTO SELECIONADO"
+                                else " / " + folderStack.joinToString(" / ") { it.name ?: "Pasta" },
+                                color = Muted, fontSize = 10.sp, maxLines = 1
+                            )
+                        }
+                        IconButton(onClick = { folderStack = emptyList() }, enabled = folderStack.isNotEmpty()) {
+                            Icon(Icons.Default.Home, "Início do armazenamento", tint = Purple)
+                        }
+                        IconButton(onClick = onChooseFolder) {
+                            Icon(Icons.Default.FolderOpen, "Trocar armazenamento", tint = Muted)
+                        }
+                    }
                 }
-                if (folderStack.isNotEmpty()) IconButton(onClick = { folderStack = emptyList() }) { Icon(Icons.Default.Home, "Ir para pasta principal", tint = Purple) }
-                IconButton(onClick = onChooseFolder) { Icon(Icons.Default.FolderOpen, "Trocar pasta", tint = Muted) }
             }
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                value = folderSearch, onValueChange = { folderSearch = it }, modifier = Modifier.fillMaxWidth(),
-                singleLine = true, placeholder = { Text("Pesquisar nesta pasta…", color = Muted) },
+                value = folderSearch,
+                onValueChange = { folderSearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Pesquisar nesta pasta", color = Muted) },
                 leadingIcon = { Icon(Icons.Default.Search, null, tint = Purple) },
-                trailingIcon = { if (folderSearch.isNotEmpty()) IconButton(onClick = { folderSearch = "" }) { Icon(Icons.Default.Close, "Limpar", tint = Muted) } },
+                trailingIcon = {
+                    if (folderSearch.isNotEmpty()) IconButton(onClick = { folderSearch = "" }) {
+                        Icon(Icons.Default.Close, "Limpar pesquisa", tint = Muted)
+                    }
+                },
                 shape = RoundedCornerShape(12.dp)
             )
-            Spacer(Modifier.height(8.dp))
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
-            else if (folderError != null) Text(folderError!!, color = Color(0xFFFFB45C), fontSize = 12.sp)
-            else {
-                Text("\${visibleFolders.size} pasta(s) • \${visibleTracks.size} música(s) neste diretório", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 5.dp))
-                LazyColumn(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 520.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(visibleFolders, key = { "folder:\${it.uri}" }) { folder ->
-                        Row(Modifier.fillMaxWidth().clickable { folderStack = folderStack + folder }.padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(42.dp).background(Panel, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Folder, null, tint = Purple, modifier = Modifier.size(25.dp))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(folder.name ?: "Pasta sem nome", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text("Abrir pasta e visualizar músicas", color = Muted, fontSize = 10.sp, maxLines = 1)
-                            }
-                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${visibleFolders.size} pastas  •  ${visibleTracks.size} músicas", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        selectedFolderUris = if (selectedFolderUris.containsAll(visibleTracks.map { it.uri }))
+                            selectedFolderUris - visibleTracks.map { it.uri }.toSet()
+                        else selectedFolderUris + visibleTracks.map { it.uri }
+                    },
+                    enabled = visibleTracks.isNotEmpty()
+                ) {
+                    Text(if (visibleTracks.isNotEmpty() && selectedFolderUris.containsAll(visibleTracks.map { it.uri })) "Desmarcar tudo" else "Selecionar tudo", color = Purple, fontSize = 11.sp)
+                }
+            }
+            if (loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
+            } else if (folderError != null) {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(folderError!!, color = Color(0xFFFFB45C), fontSize = 12.sp)
+                        TextButton(onClick = onChooseFolder) { Text("Selecionar pasta novamente", color = Purple) }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 470.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp)
+                ) {
+                    if (visibleFolders.isNotEmpty()) {
+                        item {
+                            Text("PASTAS", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 3.dp))
                         }
-                        Divider(color = Panel, thickness = 1.dp)
+                        items(visibleFolders, key = { "folder:${it.uri}" }) { folder ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Panel),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    folderStack = folderStack + folder
+                                    folderSearch = ""
+                                }
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Folder, null, tint = Purple, modifier = Modifier.size(27.dp))
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(folder.name ?: "Pasta sem nome", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("Abrir diretório", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                                }
+                            }
+                        }
                     }
                     if (visibleTracks.isNotEmpty()) {
                         item {
-                            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("MÚSICAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    selectedFolderUris = if (selectedFolderUris.containsAll(visibleTracks.map { it.uri })) selectedFolderUris - visibleTracks.map { it.uri }.toSet() else selectedFolderUris + visibleTracks.map { it.uri }
-                                }) { Text(if (visibleTracks.isNotEmpty() && selectedFolderUris.containsAll(visibleTracks.map { it.uri })) "Desmarcar" else "Selecionar", color = Purple, fontSize = 10.sp) }
-                            }
+                            Text("MÚSICAS", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 3.dp))
                         }
-                        item {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { onSelectTrack(visibleTracks, 0) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(5.dp)) {
-                                    Icon(Icons.Default.PlayArrow, null); Text("Tocar pasta", fontSize = 10.sp)
+                        itemsIndexed(visibleTracks, key = { _, track -> "track:${track.uri}" }) { index, track ->
+                            Card(colors = CardDefaults.cardColors(containerColor = if (track.uri in selectedFolderUris) Color(0xFF302044) else Panel), shape = RoundedCornerShape(12.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = track.uri in selectedFolderUris,
+                                        onCheckedChange = { checked ->
+                                            selectedFolderUris = if (checked) selectedFolderUris + track.uri else selectedFolderUris - track.uri
+                                        },
+                                        colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted)
+                                    )
+                                    Icon(Icons.Default.MusicNote, null, tint = Purple, modifier = Modifier.size(21.dp))
+                                    Column(Modifier.weight(1f).clickable { onSelectTrack(visibleTracks, index) }.padding(start = 9.dp)) {
+                                        Text(track.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                        Text("Artista desconhecido", color = Muted, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                    IconButton(onClick = { onSelectTrack(visibleTracks, index) }) {
+                                        Icon(Icons.Default.PlayArrow, "Reproduzir ${track.title}", tint = Purple)
+                                    }
                                 }
-                                OutlinedButton(onClick = { onAddTracksToQueue(visibleTracks) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(5.dp)) {
-                                    Icon(Icons.Default.QueueMusic, null); Text("Adicionar à fila", fontSize = 10.sp)
-                                }
-                            }
-                        }
-                        itemsIndexed(visibleTracks, key = { _, track -> "track:\${track.uri}" }) { index, track ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = track.uri in selectedFolderUris, onCheckedChange = { checked ->
-                                    selectedFolderUris = if (checked) selectedFolderUris + track.uri else selectedFolderUris - track.uri
-                                }, colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted))
-                                Icon(Icons.Default.MusicNote, null, tint = Purple, modifier = Modifier.size(22.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Column(Modifier.weight(1f).clickable { onSelectTrack(visibleTracks, index) }) {
-                                    Text(track.title, color = Color.White, fontSize = 13.sp, maxLines = 1)
-                                    Text(track.artist + " • " + track.album, color = Muted, fontSize = 10.sp, maxLines = 1)
-                                }
-                                Text(formatTime(track.durationMs), color = Muted, fontSize = 10.sp)
-                                IconButton(onClick = { onSelectTrack(visibleTracks, index) }) { Icon(Icons.Default.PlayArrow, "Reproduzir", tint = Purple) }
-                            }
-                            Divider(color = Panel, thickness = 1.dp)
-                        }
-                        if (selectedFolderUris.isNotEmpty()) item {
-                            Button(onClick = {
-                                onAddTracksToQueue(visibleTracks.filter { it.uri in selectedFolderUris })
-                                selectedFolderUris = emptySet()
-                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
-                                Text("Adicionar selecionadas à fila", color = Bg)
                             }
                         }
                     }
-                    if (visibleFolders.isEmpty() && visibleTracks.isEmpty()) item {
-                        Text(if (folderSearch.isBlank()) "Esta pasta está vazia." else "Nenhum resultado encontrado.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                    if (visibleFolders.isEmpty() && visibleTracks.isEmpty()) {
+                        item {
+                            Text(
+                                if (folderSearch.isBlank()) "Esta pasta não contém subpastas ou músicas compatíveis."
+                                else "Nenhum resultado encontrado.",
+                                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (selectedFolderUris.isNotEmpty()) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF241832)), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${selectedFolderUris.size} música(s) selecionada(s)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Adicione à fila ou reproduza a seleção", color = Muted, fontSize = 10.sp)
+                        }
+                        IconButton(onClick = { onSelectTrack(selectedTracks, 0); selectedFolderUris = emptySet() }, enabled = selectedTracks.isNotEmpty()) {
+                            Icon(Icons.Default.PlayArrow, "Reproduzir selecionadas", tint = Purple)
+                        }
+                        IconButton(onClick = { onAddTracksToQueue(selectedTracks); selectedFolderUris = emptySet() }, enabled = selectedTracks.isNotEmpty()) {
+                            Icon(Icons.Default.QueueMusic, "Adicionar à fila", tint = Purple)
+                        }
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onChooseFolder) { Text("Trocar pasta principal", color = Purple, fontSize = 11.sp) }
+                TextButton(onClick = onChooseFolder) { Text("Trocar armazenamento", color = Purple, fontSize = 11.sp) }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onClearFolder) { Text("Desvincular", color = Muted, fontSize = 11.sp) }
             }
