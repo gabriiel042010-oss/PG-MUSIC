@@ -46,7 +46,7 @@ private val Panel = Color(0xFF171720)
 private val Purple = Color(0xFFAA72FF)
 private val Muted = Color(0xFFAAA5B8)
 
-data class AudioTrack(val uri: String, val title: String, val artist: String, val album: String, val genre: String = "Gênero desconhecido")
+data class AudioTrack(val uri: String, val title: String, val artist: String, val album: String, val genre: String = "Gênero desconhecido", val durationMs: Long = 0L)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -471,6 +471,7 @@ private fun LibraryScreen(
             "Artista" -> filteredTracks.sortedBy { it.artist.lowercase() }
             "Álbum" -> filteredTracks.sortedBy { it.album.lowercase() }
             "Gênero" -> filteredTracks.sortedBy { it.genre.lowercase() }
+            "Duração" -> filteredTracks.sortedBy { it.durationMs }
             else -> filteredTracks.sortedBy { it.title.lowercase() }
         }
         if (ascending) sorted else sorted.reversed()
@@ -548,7 +549,7 @@ private fun LibraryScreen(
                 Text(" " + sortBy, color = Color.White)
             }
             DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                listOf("Título", "Artista", "Álbum", "Gênero").forEach { option ->
+                listOf("Título", "Artista", "Álbum", "Gênero", "Duração").forEach { option ->
                     DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; sortPrefs.edit().putString("sort_by", option).apply(); sortMenuExpanded = false })
                 }
             }
@@ -628,7 +629,7 @@ private fun LibraryScreen(
                             }, colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted))
                             Column(Modifier.weight(1f).padding(start = 4.dp)) {
                                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(when (libraryCategory) { "Álbuns" -> track.artist; "Gêneros" -> track.artist + " • " + track.album; else -> track.album }, color = Muted, fontSize = 12.sp, maxLines = 1)
+                                Text((when (libraryCategory) { "Álbuns" -> track.artist; "Gêneros" -> track.artist + " • " + track.album; else -> track.album }) + if (track.durationMs > 0L) " • ${formatTime(track.durationMs)}" else "", color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
                             IconButton(onClick = { onSelect(track) }) { Icon(Icons.Default.PlayArrow, "Reproduzir", tint = Purple) }
                         }
@@ -1269,7 +1270,7 @@ private suspend fun loadAudioTracks(
                 val metadata = readAudioMetadata(context, mediaUri, cursor.getString(titleCol) ?: "Faixa sem título",
                     cursor.getString(artistCol) ?: "Artista desconhecido",
                     cursor.getString(albumCol) ?: "Álbum desconhecido")
-                found.add(AudioTrack(mediaUri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth))
+                found.add(AudioTrack(mediaUri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
             }
         }
     } else {
@@ -1302,7 +1303,7 @@ private fun collectAudioFilesRecursively(
                     context, child.uri, name.substringBeforeLast('.').ifBlank { name },
                     "Artista desconhecido", "Álbum desconhecido"
                 )
-                output.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth))
+                output.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
             }
         }
     }
@@ -1319,6 +1320,7 @@ private fun readAudioMetadata(
     var artist = fallbackArtist
     var album = fallbackAlbum
     var genre = "Gênero desconhecido"
+    var durationMs = 0L
     val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(context, uri)
@@ -1326,15 +1328,16 @@ private fun readAudioMetadata(
         artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: artist
         album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: album
         genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: genre
+        durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
     } catch (_: Exception) {
     } finally {
         runCatching { retriever.release() }
     }
-    return QuadrupleAudioMetadata(title, artist, album, genre)
+    return QuadrupleAudioMetadata(title, artist, album, genre, durationMs)
 }
 
 private data class QuadrupleAudioMetadata(
-    val first: String, val second: String, val third: String, val fourth: String
+    val first: String, val second: String, val third: String, val fourth: String, val fifth: Long
 )
 
 private fun formatTime(milliseconds: Long): String {
