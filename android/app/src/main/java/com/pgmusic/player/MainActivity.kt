@@ -914,17 +914,28 @@ private fun FolderScreen(
                 folderError = "Escolha uma pasta principal para visualizar suas subpastas."
             } else {
                 val result = withContext(Dispatchers.IO) {
+                    // Keep folder browsing lightweight: querying full media metadata for every
+                    // child can crash on providers/devices with large directories. Use the
+                    // filename in the browser and let Media3 resolve tags when playback starts.
                     val children = directory.listFiles().toList()
-                    val folders = children.filter { it.isDirectory }.sortedBy { it.name.orEmpty().lowercase() }
+                    val folders = children.filter { child ->
+                        runCatching { child.isDirectory }.getOrDefault(false)
+                    }.sortedBy { it.name.orEmpty().lowercase() }
                     val audio = mutableListOf<AudioTrack>()
                     val supported = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
-                    for (file in children.filter { it.isFile }) {
-                        val name = file.name ?: continue
+                    for (file in children) {
+                        if (!runCatching { file.isFile }.getOrDefault(false)) continue
+                        val name = runCatching { file.name }.getOrNull() ?: continue
                         val extension = name.substringAfterLast('.', "").lowercase()
-                        val mime = file.type ?: context.contentResolver.getType(file.uri).orEmpty()
+                        val mime = runCatching {
+                            file.type ?: context.contentResolver.getType(file.uri).orEmpty()
+                        }.getOrDefault("")
                         if (mime.startsWith("audio/") || extension in supported) {
-                            val metadata = readAudioMetadata(context, file.uri, name.substringBeforeLast('.').ifBlank { name }, "Artista desconhecido", "Álbum desconhecido")
-                            audio.add(AudioTrack(file.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
+                            val title = name.substringBeforeLast('.').ifBlank { name }
+                            audio.add(AudioTrack(
+                                file.uri.toString(), title, "Artista desconhecido",
+                                "Álbum desconhecido", "Gênero desconhecido", 0L
+                            ))
                         }
                     }
                     Pair(folders, audio.distinctBy { it.uri }.sortedBy { it.title.lowercase() })
