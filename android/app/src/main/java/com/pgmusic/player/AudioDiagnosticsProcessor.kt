@@ -101,14 +101,15 @@ class AudioDiagnosticsProcessor : BaseAudioProcessor() {
         var rightPeak = 0f
         var sampleIndex = 0
         fun recordChannelPeak(sample: Float) {
+            val channel = sampleIndex % channels
+            sampleIndex++
             if (!sample.isFinite()) return
             val magnitude = abs(sample)
-            if (sampleIndex % channels == 0 || sampleIndex % channels > 1 && sampleIndex % 2 == 0) {
+            if (channel == 0 || channel > 1 && channel % 2 == 0) {
                 leftPeak = maxOf(leftPeak, magnitude)
             } else {
                 rightPeak = maxOf(rightPeak, magnitude)
             }
-            sampleIndex++
         }
         if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
             while (view.remaining() >= 4) {
