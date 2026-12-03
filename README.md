@@ -35,6 +35,14 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Acesso à biblioteca de áudio ou autorização para a pasta escolhida.
 - O equalizador depende dos efeitos de áudio disponíveis no aparelho.
 
+### Revisão técnica v0.5.4
+
+- A seleção de uma faixa valida o índice antes de iniciar a reprodução, evitando que um índice inválido selecione acidentalmente a última música.
+- A fila e a reprodução em sequência eliminam URIs repetidos na mesma solicitação.
+- A seleção múltipla da biblioteca é reconciliada quando a biblioteca muda e o comando selecionar todas considera apenas os resultados visíveis.
+- Playlists removem URIs repetidos ao montar a sequência e cada linha reproduz seu índice exato.
+- O medidor identifica explicitamente o pico PCM combinado; os indicadores L/R são visuais espelhados, não uma análise estéreo independente.
+
 ### Limitações e validação
 
 - A análise de áudio mede o sinal PCM disponível no pipeline; não consegue confirmar distorção física do alto-falante ou amplificador.
@@ -45,4 +53,4 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 
 ## Download do APK Android
 
-O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.5.3`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
+O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.5.4`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
