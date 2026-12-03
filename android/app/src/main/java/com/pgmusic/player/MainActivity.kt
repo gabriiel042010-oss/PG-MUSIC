@@ -1748,39 +1748,26 @@ private suspend fun loadAudioTracks(
             throw IllegalStateException("Não foi possível consultar a biblioteca de áudio do Android.")
         }
     } else {
+        // Read only files directly inside the selected root. Subfolders are browsed
+        // on demand in FolderScreen; recursively scanning an entire storage tree
+        // here can exhaust memory or stall/close the app on large music libraries.
         val root = DocumentFile.fromTreeUri(context, folderUri)
             ?: throw IllegalStateException("Não foi possível abrir a pasta selecionada.")
-        collectAudioFilesRecursively(context, root, found, mutableSetOf(), 0)
-    }
-    found.distinctBy { it.uri }.sortedBy { it.title.lowercase() }
-}
-
-private fun collectAudioFilesRecursively(
-    context: android.content.Context,
-    directory: DocumentFile,
-    output: MutableList<AudioTrack>,
-    visitedDirectories: MutableSet<String>,
-    depth: Int
-) {
-    if (depth > 30 || !visitedDirectories.add(directory.uri.toString())) return
-    val children = directory.listFiles()
-    for (child in children) {
-        if (child.isDirectory) {
-            collectAudioFilesRecursively(context, child, output, visitedDirectories, depth + 1)
-        } else if (child.isFile) {
+        val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
+        for (child in root.listFiles()) {
+            if (!child.isFile) continue
             val name = child.name ?: "Faixa sem título"
             val extension = name.substringAfterLast('.', "").lowercase()
-            val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
-            val mime = child.type ?: context.contentResolver.getType(child.uri).orEmpty()
-            if (mime.startsWith("audio/") || extension in supportedExtensions) {
-                val metadata = readAudioMetadata(
-                    context, child.uri, name.substringBeforeLast('.').ifBlank { name },
-                    "Artista desconhecido", "Álbum desconhecido"
-                )
-                output.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
-            }
+            val mime = runCatching { child.type ?: context.contentResolver.getType(child.uri).orEmpty() }.getOrDefault("")
+            if (!mime.startsWith("audio/") && extension !in supportedExtensions) continue
+            val metadata = readAudioMetadata(
+                context, child.uri, name.substringBeforeLast('.').ifBlank { name },
+                "Artista desconhecido", "Álbum desconhecido"
+            )
+            found.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
         }
     }
+    found.distinctBy { it.uri }.sortedBy { it.title.lowercase() }
 }
 
 private fun readAudioMetadata(
