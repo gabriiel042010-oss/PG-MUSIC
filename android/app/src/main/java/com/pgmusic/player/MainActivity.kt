@@ -992,10 +992,13 @@ private fun FolderScreen(
             trailingIcon = { if (folderSearch.isNotEmpty()) IconButton(onClick = { folderSearch = "" }) { Icon(Icons.Default.Close, "Limpar filtro", tint = Muted) } },
             shape = RoundedCornerShape(12.dp)
         )
+        if (loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
+        }
         if (folderTracks.isNotEmpty()) {
             val visibleFolderTracks = folderTracks.filter { folderSearch.isBlank() || it.title.contains(folderSearch, true) || it.artist.contains(folderSearch, true) || it.album.contains(folderSearch, true) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("MÚSICAS DESTA PASTA", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("MÚSICAS DESTA PASTA E SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { selectedFolderUris = if (selectedFolderUris.containsAll(visibleFolderTracks.map { it.uri })) selectedFolderUris - visibleFolderTracks.map { it.uri }.toSet() else selectedFolderUris + visibleFolderTracks.map { it.uri } }) {
                     Text(if (visibleFolderTracks.isNotEmpty() && selectedFolderUris.containsAll(visibleFolderTracks.map { it.uri })) "Desmarcar" else "Selecionar todas", color = Purple, fontSize = 10.sp)
                 }
@@ -1031,14 +1034,12 @@ private fun FolderScreen(
                     }
                 }
             }
-        }
-        if (loading) {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
         } else if (folderError != null) {
             Text(folderError!!, color = Color(0xFFFFB45C), fontSize = 12.sp)
         } else if (childFolders.isEmpty()) {
             Text("Nenhuma subpasta encontrada neste nível.", color = Muted, fontSize = 13.sp)
         } else {
+            Text("SUBPASTAS DISPONÍVEIS (${childFolders.size})", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             val visibleFolders = childFolders.filter { folderSearch.isBlank() || it.name.orEmpty().contains(folderSearch, true) }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
                 items(visibleFolders, key = { it.uri.toString() }) { folder ->
