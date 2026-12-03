@@ -1,9 +1,6 @@
 name: Build PG MUSIC APK
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'android/**'
 jobs:
   build:
     runs-on: ubuntu-latest
