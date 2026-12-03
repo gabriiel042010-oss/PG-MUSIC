@@ -652,7 +652,7 @@ private fun FolderScreen(
         } else if (childFolders.isEmpty()) {
             Text("Nenhuma subpasta encontrada neste nível.", color = Muted, fontSize = 13.sp)
         } else {
-            val visibleFolders = childFolders.filter { folderSearch.isBlank() || folder.name.orEmpty().contains(folderSearch, true) }
+            val visibleFolders = childFolders.filter { folderSearch.isBlank() || it.name.orEmpty().contains(folderSearch, true) }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
                 items(visibleFolders, key = { it.uri.toString() }) { folder ->
                     Card(
