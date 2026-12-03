@@ -43,6 +43,6 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - A reprodução em segundo plano, notificação e tela bloqueada precisam ser validadas em aparelhos reais; o comportamento também pode variar conforme a versão do Android e as restrições do fabricante.
 - O APK final ainda depende da compilação e da rodada de testes Android planejadas para a etapa de entrega.
 
-## Compilação Android
+## Download do APK Android
 
-O workflow **Build PG MUSIC APK** está configurado para execução manual no GitHub Actions. A compilação e a publicação do APK serão feitas na etapa final, depois da revisão das funcionalidades.
+O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.5.2`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
