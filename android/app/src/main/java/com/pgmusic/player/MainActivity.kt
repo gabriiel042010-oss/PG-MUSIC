@@ -138,6 +138,20 @@ fun PgMusicApp() {
         }
     }
 
+    fun addTracksToQueue(selected: List<AudioTrack>) {
+        val activePlayer = player ?: return
+        if (selected.isEmpty()) return
+        val items = selected.map { track ->
+            MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
+            ).build()
+        }
+        val wasEmpty = activePlayer.mediaItemCount == 0
+        activePlayer.addMediaItems(items)
+        if (wasEmpty) { activePlayer.prepare(); activePlayer.play() }
+    }
+
     fun startTrack(index: Int) {
         val activePlayer = player ?: return
         if (tracks.isEmpty()) return
@@ -279,7 +293,8 @@ fun PgMusicApp() {
                         onRefresh = { refreshVersion++ },
                         isRefreshing = isRefreshing,
                         libraryError = libraryError,
-                        onSelect = { track -> startTrack(tracks.indexOf(track)) }
+                        onSelect = { track -> startTrack(tracks.indexOf(track)) },
+                        onAddToQueue = { selected -> addTracksToQueue(selected) }
                     )
                     "Pastas" -> FolderScreen(
                         selectedFolder = selectedFolder,
@@ -348,7 +363,8 @@ private fun LibraryScreen(
     onRefresh: () -> Unit,
     isRefreshing: Boolean,
     libraryError: String?,
-    onSelect: (AudioTrack) -> Unit
+    onSelect: (AudioTrack) -> Unit,
+    onAddToQueue: (List<AudioTrack>) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val sortPrefs = remember(context) { context.getSharedPreferences("pg_music_library", android.content.Context.MODE_PRIVATE) }
@@ -357,6 +373,7 @@ private fun LibraryScreen(
     var sortBy by remember { mutableStateOf(sortPrefs.getString("sort_by", "Título") ?: "Título") }
     var ascending by remember { mutableStateOf(sortPrefs.getBoolean("ascending", true)) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf(emptySet<String>()) }
     val filteredTracks = remember(tracks, searchQuery) {
         if (searchQuery.isBlank()) tracks
         else tracks.filter { track ->
@@ -421,6 +438,21 @@ private fun LibraryScreen(
         }
     }
     Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = {
+            selectedUris = if (selectedUris.size == sortedTracks.size) emptySet() else sortedTracks.map { it.uri }.toSet()
+        }) { Text(if (sortedTracks.isNotEmpty() && selectedUris.size == sortedTracks.size) "Desmarcar todas" else "Selecionar todas", color = Purple, fontSize = 11.sp) }
+        Text("${selectedUris.size} selecionada(s)", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.weight(1f))
+        Button(onClick = {
+            val chosen = sortedTracks.filter { it.uri in selectedUris }
+            onAddToQueue(chosen)
+            selectedUris = emptySet()
+        }, enabled = selectedUris.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Purple), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+            Icon(Icons.Default.Queue, null, tint = Bg, modifier = Modifier.size(16.dp))
+            Text("Fila", color = Bg, fontSize = 11.sp)
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(sortedTracks.size.toString() + " faixas", color = Purple, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         IconButton(onClick = onRefresh, enabled = !isRefreshing) {
@@ -506,15 +538,16 @@ private fun LibraryScreen(
                     }
                 }
                 if (groupName !in collapsedGroups) items(groupTracks, key = { it.uri }) { track ->
-                    Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.MusicNote, null, tint = Purple)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = if (track.uri in selectedUris) Color(0xFF292039) else Panel), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = track.uri in selectedUris, onCheckedChange = { checked ->
+                                selectedUris = if (checked) selectedUris + track.uri else selectedUris - track.uri
+                            }, colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted))
+                            Column(Modifier.weight(1f).padding(start = 4.dp)) {
                                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(when (libraryCategory) { "Álbuns" -> track.artist; "Gêneros" -> track.artist + " • " + track.album; else -> track.album }, color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
-                            Icon(Icons.Default.PlayArrow, null, tint = Muted)
+                            IconButton(onClick = { onSelect(track) }) { Icon(Icons.Default.PlayArrow, "Reproduzir", tint = Purple) }
                         }
                     }
                 }
