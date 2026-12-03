@@ -180,6 +180,15 @@ fun PgMusicApp() {
     val audioManager = remember(context) { context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
     val systemVolumeMax = remember(audioManager) { audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var systemVolume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
+    var audioLevel by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(player, isPlaying) {
+        while (true) {
+            val peak = AudioDiagnosticMetrics.takeLivePeak().coerceIn(0f, 1f)
+            audioLevel = if (isPlaying) maxOf(peak, audioLevel * 0.78f) else audioLevel * 0.68f
+            systemVolume = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
+            delay(80L)
+        }
+    }
     var player by remember { mutableStateOf<MediaController?>(null) }
     val sessionToken = remember(context) {
         SessionToken(context, ComponentName(context, PlaybackService::class.java))
@@ -433,6 +442,7 @@ fun PgMusicApp() {
                         onSeek = { player?.seekTo(it) },
                         systemVolume = systemVolume,
                         systemVolumeMax = systemVolumeMax,
+                        audioLevel = audioLevel,
                         onSystemVolumeChange = { value ->
                             val target = value.toInt().coerceIn(0, systemVolumeMax)
                             systemVolume = target.toFloat()
@@ -449,7 +459,7 @@ fun PgMusicApp() {
                         onRefresh = { refreshVersion++ },
                         isRefreshing = isRefreshing,
                         libraryError = libraryError,
-                        onSelect = { track -> startTrack(tracks.indexOf(track)) },
+                        onSelect = { track -> startTrack(tracks.indexOfFirst { it.uri == track.uri }) },
                         onAddToQueue = { selected -> addTracksToQueue(selected) }
                     )
                     "Pastas" -> FolderScreen(
@@ -489,6 +499,31 @@ fun PgMusicApp() {
 }
 
 @Composable
+private fun LedLevelMeter(channel: String, level: Float) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(channel, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Column(
+            modifier = Modifier.background(Color(0xFF191820), RoundedCornerShape(5.dp)).padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            for (segment in 11 downTo 0) {
+                val active = segment < (level.coerceIn(0f, 1f) * 12f)
+                val ledColor = when {
+                    segment >= 10 -> Color(0xFFFF4D5D)
+                    segment >= 8 -> Color(0xFFFFC247)
+                    else -> Color(0xFF71F58B)
+                }
+                Box(
+                    Modifier.width(15.dp).height(7.dp)
+                        .background(if (active) ledColor else Color(0xFF303039), RoundedCornerShape(2.dp))
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HomeScreen(
     song: String,
     artist: String,
@@ -502,6 +537,7 @@ private fun HomeScreen(
     onSeek: (Long) -> Unit,
     systemVolume: Float,
     systemVolumeMax: Int,
+    audioLevel: Float,
     onSystemVolumeChange: (Float) -> Unit,
     onLibrary: () -> Unit
 ) {
@@ -546,22 +582,51 @@ private fun HomeScreen(
         }
     }
     Spacer(Modifier.height(16.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111019)),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF352847))
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VolumeUp, null, tint = Purple, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
+                Icon(Icons.Default.GraphicEq, null, tint = Purple, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("VOLUME GERAL", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Volume de mídia do celular", color = Muted, fontSize = 11.sp)
+                    Text("MESA DE SOM", color = Color.White, fontWeight = FontWeight.Black, fontSize = 14.sp, letterSpacing = 1.2.sp)
+                    Text("MASTER • CONTROLE DE SAÍDA", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                 }
-                Text("${(systemVolume / systemVolumeMax * 100f).toInt()}%", color = Purple, fontWeight = FontWeight.Bold)
+                Text("${(systemVolume / systemVolumeMax * 100f).toInt()}%", color = Color(0xFFB9FF8A), fontWeight = FontWeight.Black, fontSize = 18.sp)
             }
-            Slider(value = systemVolume.coerceIn(0f, systemVolumeMax.toFloat()), onValueChange = onSystemVolumeChange,
-                valueRange = 0f..systemVolumeMax.toFloat(), steps = (systemVolumeMax - 1).coerceAtLeast(0), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(15.dp))
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF09090D), RoundedCornerShape(12.dp)).padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LedLevelMeter("L", audioLevel)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text("NÍVEL DE SINAL", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                    Text("${(audioLevel * 100f).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("PICO PCM", color = Muted, fontSize = 8.sp)
+                }
+                LedLevelMeter("R", audioLevel)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.VolumeDown, null, tint = Muted, modifier = Modifier.size(19.dp))
+                Slider(
+                    value = systemVolume.coerceIn(0f, systemVolumeMax.toFloat()),
+                    onValueChange = onSystemVolumeChange,
+                    valueRange = 0f..systemVolumeMax.toFloat(),
+                    steps = (systemVolumeMax - 1).coerceAtLeast(0),
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(Icons.Default.VolumeUp, null, tint = Purple, modifier = Modifier.size(19.dp))
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("MUDO", color = Muted, fontSize = 9.sp)
-                Text("MÁXIMO", color = Muted, fontSize = 9.sp)
+                Text("MASTER • MUDO", color = Muted, fontSize = 8.sp, letterSpacing = 0.8.sp)
+                Text("VOLUME DO SISTEMA", color = Muted, fontSize = 8.sp, letterSpacing = 0.8.sp)
+                Text("100%", color = Muted, fontSize = 8.sp, letterSpacing = 0.8.sp)
             }
         }
     }
@@ -1557,6 +1622,7 @@ private suspend fun loadAudioTracks(
                 found.add(AudioTrack(mediaUri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
                 }
             }
+        }
         }
     } else {
         val root = DocumentFile.fromTreeUri(context, folderUri)
