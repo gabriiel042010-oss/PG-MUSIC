@@ -49,6 +49,7 @@ object AudioDiagnosticMetrics {
 
     fun reset() {
         peakBits.set(java.lang.Float.floatToRawIntBits(0f).toLong())
+        livePeakBits.set(java.lang.Float.floatToRawIntBits(0f).toLong())
         squareSum.set(0L)
         sampleCount.set(0L)
         clippedCount.set(0L)
