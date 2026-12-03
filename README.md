@@ -1,19 +1,48 @@
 # PG MUSIC
 
-Player de música em português, com interface escura e roxa.
+Player de música em português, com interface escura e roxa, inspirado em players como o AIMP.
 
-## Como usar
-1. Abra o site publicado pelo GitHub Pages (ou abra o arquivo `index.html` no navegador).
-2. Clique em **Adicionar** e selecione arquivos de áudio do dispositivo.
-3. Use Biblioteca, Playlists e Equalizador para navegar.
+## Versão web
 
-## Recursos desta versão
-- Reprodução de arquivos de áudio locais compatíveis com o navegador.
-- Lista de músicas e busca.
-- Play/pause, próxima/anterior, aleatório e repetir.
-- Controle de volume e barra de progresso.
-- Equalizador gráfico de 10 bandas (Web Audio API, quando suportado).
-- Criação básica de playlists (temporária nesta versão).
+Acesse: https://gabriiel042010-oss.github.io/PG-MUSIC/
 
-## Limitações
-Esta é uma versão web inicial, não um APK Android nativo. Ela não importa automaticamente toda a biblioteca do celular, não garante reprodução em segundo plano com a tela bloqueada e ainda não salva playlists ou ajustes após fechar a página.
+A versão web permite importar arquivos de áudio manualmente pelo navegador, pesquisar músicas, controlar a reprodução e usar o equalizador de 10 bandas. O acesso à biblioteca depende dos arquivos escolhidos pelo usuário no navegador.
+
+## Aplicativo Android
+
+O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3/ExoPlayer.
+
+### Recursos implementados
+
+- Leitura da biblioteca de áudio do Android com permissão do sistema.
+- Escolha manual de uma pasta e leitura recursiva das subpastas.
+- Navegação por pastas, busca e seleção múltipla de músicas.
+- Organização por músicas, artistas, álbuns e gêneros.
+- Ordenação por título, artista, álbum, gênero e duração.
+- Playlists salvas no aparelho, com renomear, excluir, adicionar/remover faixas e tocar a lista.
+- Fila de reprodução com reordenação, remoção, aleatório e repetição.
+- Persistência da fila, faixa atual, posição, velocidade e modos de reprodução.
+- Reprodução por serviço Android, sessão de mídia e controles de mídia do sistema.
+- Equalizador de 10 bandas, perfis prontos e controles rápidos de graves, médios e agudos.
+- Controle de volume master do player e volume de mídia do Android.
+- Velocidade de reprodução de 0,75x a 2x.
+- Temporizador de desligamento.
+- Diagnóstico de sinal PCM com pico, RMS e amostras próximas/acima do limite, além de relatório compartilhável.
+
+### Requisitos
+
+- Android 6.0 (API 23) ou superior.
+- Acesso à biblioteca de áudio ou autorização para a pasta escolhida.
+- O equalizador depende dos efeitos de áudio disponíveis no aparelho.
+
+### Limitações e validação
+
+- A análise de áudio mede o sinal PCM disponível no pipeline; não consegue confirmar distorção física do alto-falante ou amplificador.
+- Alguns formatos em passthrough/offload podem não passar pelo analisador PCM.
+- O funcionamento do equalizador depende do fabricante e do hardware.
+- A reprodução em segundo plano, notificação e tela bloqueada precisam ser validadas em aparelhos reais; o comportamento também pode variar conforme a versão do Android e as restrições do fabricante.
+- O APK final ainda depende da compilação e da rodada de testes Android planejadas para a etapa de entrega.
+
+## Compilação Android
+
+O workflow **Build PG MUSIC APK** está configurado para execução manual no GitHub Actions. A compilação e a publicação do APK serão feitas na etapa final, depois da revisão das funcionalidades.
