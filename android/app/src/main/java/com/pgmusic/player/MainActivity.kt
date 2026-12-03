@@ -175,6 +175,22 @@ fun PgMusicApp() {
         if (wasEmpty) { activePlayer.prepare(); activePlayer.play() }
     }
 
+    fun playTrackSequence(selected: List<AudioTrack>) {
+        val activePlayer = player ?: return
+        if (selected.isEmpty()) return
+        val items = selected.map { track ->
+            MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
+            ).build()
+        }
+        activePlayer.setMediaItems(items, 0, 0L)
+        activePlayer.prepare()
+        activePlayer.play()
+        currentIndex = tracks.indexOfFirst { it.uri == selected.first().uri }
+        selectedSong = selected.first().title
+    }
+
     fun startTrack(index: Int) {
         val activePlayer = player ?: return
         if (tracks.isEmpty()) return
@@ -352,7 +368,12 @@ fun PgMusicApp() {
                             selectedFolder = null
                         }
                     )
-                    "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
+                    "Playlists" -> PlaylistScreen(
+                        tracks = tracks,
+                        onSelect = { track -> startTrack(tracks.indexOf(track)) },
+                        onPlayPlaylist = { selected -> playTrackSequence(selected) },
+                        onAddToQueue = { selected -> addTracksToQueue(selected) }
+                    )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
                     else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { sleepTimerMinutes = it }
@@ -822,7 +843,12 @@ private fun writePlaylists(prefs: android.content.SharedPreferences, lists: List
     val a = org.json.JSONArray(); lists.forEach { p -> val u = org.json.JSONArray(); p.uris.forEach { u.put(it) }; a.put(org.json.JSONObject().put("name",p.name).put("uris",u)) }; prefs.edit().putString("items",a.toString()).apply()
 }
 @Composable
-private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> Unit) {
+private fun PlaylistScreen(
+    tracks: List<AudioTrack>,
+    onSelect: (AudioTrack) -> Unit,
+    onPlayPlaylist: (List<AudioTrack>) -> Unit,
+    onAddToQueue: (List<AudioTrack>) -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("pg_music_playlists", android.content.Context.MODE_PRIVATE) }
     var lists by remember { mutableStateOf(readPlaylists(prefs)) }
@@ -851,6 +877,14 @@ private fun PlaylistScreen(tracks: List<AudioTrack>, onSelect: (AudioTrack) -> U
                 IconButton(onClick={adding=p.name}){Icon(Icons.Default.Add,"Adicionar",tint=Purple)}
                 IconButton(onClick={renameText=p.name;renaming=p.name}){Icon(Icons.Default.Edit,"Renomear",tint=Purple)}
                 IconButton(onClick={save(lists.filterNot{it.name==p.name})}){Icon(Icons.Default.Delete,"Excluir",tint=Muted)}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick={onPlayPlaylist(songs)},enabled=songs.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)) {
+                    Icon(Icons.Default.PlayArrow,null); Text("Tocar lista",fontSize=11.sp)
+                }
+                OutlinedButton(onClick={onAddToQueue(songs)},enabled=songs.isNotEmpty(),modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=5.dp)) {
+                    Icon(Icons.Default.QueueMusic,null); Text("Adicionar à fila",fontSize=11.sp)
+                }
             }
             songs.forEach{song->Row(verticalAlignment=Alignment.CenterVertically){
                 TextButton(onClick={onSelect(song)},modifier=Modifier.weight(1f)){Icon(Icons.Default.PlayArrow,null,tint=Purple);Column(Modifier.weight(1f)){Text(song.title,color=Color.White,maxLines=1);Text(song.artist,color=Muted,fontSize=11.sp)}}
