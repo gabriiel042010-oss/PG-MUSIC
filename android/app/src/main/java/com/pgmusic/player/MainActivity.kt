@@ -321,6 +321,7 @@ private fun LibraryScreen(
     onRequestPermission: () -> Unit,
     onSelect: (AudioTrack) -> Unit
 ) {
+    var libraryCategory by remember { mutableStateOf("Músicas") }
     val filteredTracks = remember(tracks, searchQuery) {
         if (searchQuery.isBlank()) tracks
         else tracks.filter { track ->
@@ -356,6 +357,20 @@ private fun LibraryScreen(
         )
     )
     Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Músicas", "Artistas", "Álbuns").forEach { category ->
+            FilterChip(
+                selected = libraryCategory == category,
+                onClick = { libraryCategory = category },
+                label = { Text(category) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF34214F),
+                    selectedLabelColor = Purple
+                )
+            )
+        }
+    }
+    Spacer(Modifier.height(10.dp))
     if (!permissionGranted) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(18.dp)) {
@@ -374,18 +389,30 @@ private fun LibraryScreen(
     } else if (filteredTracks.isEmpty()) {
         Text("Nenhuma música corresponde a “$searchQuery”.", color = Muted)
     } else {
-        Text("${filteredTracks.size} de ${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
+        val groupedTracks = when (libraryCategory) {
+            "Artistas" -> filteredTracks.groupBy { it.artist.ifBlank { "Artista desconhecido" } }.toSortedMap()
+            "Álbuns" -> filteredTracks.groupBy { it.album.ifBlank { "Álbum desconhecido" } }.toSortedMap()
+            else -> mapOf("Todas as músicas" to filteredTracks)
+        }
+        val visibleCount = groupedTracks.values.sumOf { it.size }
+        Text("$visibleCount de ${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
         LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filteredTracks, key = { it.uri }) { track ->
-                Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MusicNote, null, tint = Purple)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
+            groupedTracks.forEach { (groupName, groupTracks) ->
+                item(key = "group:$groupName") {
+                    Text(groupName, color = Purple, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                }
+                items(groupTracks, key = { it.uri }) { track ->
+                    Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.MusicNote, null, tint = Purple)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(if (libraryCategory == "Álbuns") track.artist else track.album, color = Muted, fontSize = 12.sp, maxLines = 1)
+                            }
+                            Icon(Icons.Default.PlayArrow, null, tint = Muted)
                         }
-                        Icon(Icons.Default.PlayArrow, null, tint = Muted)
                     }
                 }
             }
