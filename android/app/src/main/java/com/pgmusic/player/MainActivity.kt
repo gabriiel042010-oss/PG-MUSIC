@@ -504,23 +504,21 @@ private fun FolderScreen(
     onClearFolder: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var folderStack by remember(selectedFolder) { mutableStateOf(emptyList<Uri>()) }
-    val currentDirectoryUri = folderStack.lastOrNull() ?: selectedFolder
+    var folderStack by remember(selectedFolder) { mutableStateOf(emptyList<DocumentFile>()) }
+    val rootDirectory = remember(context, selectedFolder) { selectedFolder?.let { DocumentFile.fromTreeUri(context, it) } }
+    val currentDirectory = folderStack.lastOrNull() ?: rootDirectory
     var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var audioCount by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(currentDirectoryUri) {
+    LaunchedEffect(currentDirectory) {
         loading = true
         folderError = null
         childFolders = emptyList()
         audioCount = 0
         try {
-            val directory = currentDirectoryUri?.let { uri ->
-                if (uri == selectedFolder) DocumentFile.fromTreeUri(context, uri)
-                else DocumentFile.fromTreeUri(context, uri)
-            }
+            val directory = currentDirectory
             if (directory == null) {
                 folderError = "Escolha uma pasta principal para visualizar suas subpastas."
             } else {
@@ -574,13 +572,7 @@ private fun FolderScreen(
     if (selectedFolder != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (folderStack.isNotEmpty()) {
-                TextButton(onClick = {
-                    val parent = runCatching {
-                        val doc = DocumentFile.fromSingleUri(context, currentDirectoryUri!!)
-                        doc?.parentFile?.uri
-                    }.getOrNull()
-                    currentDirectoryUri = parent ?: selectedFolder
-                }) { Icon(Icons.Default.ArrowBack, null, tint = Purple); Text("Voltar", color = Purple) }
+                TextButton(onClick = { folderStack = folderStack.dropLast(1) }) { Icon(Icons.Default.ArrowBack, null, tint = Purple); Text("Voltar", color = Purple) }
             }
             Text(if (folderStack.isEmpty()) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
@@ -595,7 +587,7 @@ private fun FolderScreen(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
                 items(childFolders, key = { it.uri.toString() }) { folder ->
                     Card(
-                        onClick = { folderStack = folderStack + folder.uri },
+                        onClick = { folderStack = folderStack + folder },
                         colors = CardDefaults.cardColors(containerColor = Panel),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                         shape = RoundedCornerShape(13.dp)
