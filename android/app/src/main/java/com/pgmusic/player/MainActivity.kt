@@ -9,7 +9,10 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import android.content.ComponentName
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,8 +59,21 @@ fun PgMusicApp() {
     var durationMs by remember { mutableLongStateOf(0L) }
     val latestTracks by rememberUpdatedState(tracks)
     val context = androidx.compose.ui.platform.LocalContext.current
-    val player = remember(context) { ExoPlayer.Builder(context).build() }
+    var player by remember { mutableStateOf<MediaController?>(null) }
+    val sessionToken = remember(context) {
+        SessionToken(context, ComponentName(context, PlaybackService::class.java))
+    }
+    val controllerFuture = remember(context) {
+        MediaController.Builder(context, sessionToken).buildAsync()
+    }
+    DisposableEffect(controllerFuture) {
+        controllerFuture.addListener({
+            runCatching { player = controllerFuture.get() }
+        }, ContextCompat.getMainExecutor(context))
+        onDispose { MediaController.releaseFuture(controllerFuture) }
+    }
     DisposableEffect(player) {
+        val activePlayer = player ?: return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -70,30 +86,34 @@ fun PgMusicApp() {
                 }
             }
         }
-        player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            player.release()
-        }
+        activePlayer.addListener(listener)
+        onDispose { activePlayer.removeListener(listener) }
     }
     LaunchedEffect(player, isPlaying, currentIndex) {
-        while (true) {
-            positionMs = player.currentPosition.coerceAtLeast(0L)
-            durationMs = player.duration.takeIf { it > 0L } ?: 0L
+        while (player != null) {
+            positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
             delay(500)
         }
     }
 
     fun startTrack(index: Int) {
+        val activePlayer = player ?: return
         if (tracks.isEmpty()) return
         val safeIndex = ((index % tracks.size) + tracks.size) % tracks.size
         val mediaItems = tracks.map { track ->
             val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id)
-            MediaItem.fromUri(uri)
+            MediaItem.Builder().setUri(uri).setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .build()
+            ).build()
         }
-        player.setMediaItems(mediaItems, safeIndex, 0L)
-        player.prepare()
-        player.play()
+        activePlayer.setMediaItems(mediaItems, safeIndex, 0L)
+        activePlayer.prepare()
+        activePlayer.play()
         currentIndex = safeIndex
         selectedSong = tracks[safeIndex].title
     }
@@ -155,14 +175,14 @@ fun PgMusicApp() {
                                     Text(tracks.getOrNull(currentIndex)?.artist ?: "", color = Muted, fontSize = 11.sp, maxLines = 1)
                                 }
                                 IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
-                                IconButton(onClick = { if (isPlaying) player.pause() else player.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
+                                IconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
                                 IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
                             }
                             if (durationMs > 0L) {
                                 Slider(
                                     value = positionMs.coerceIn(0L, durationMs).toFloat(),
                                     onValueChange = { value -> positionMs = value.toLong() },
-                                    onValueChangeFinished = { player.seekTo(positionMs) },
+                                    onValueChangeFinished = { player?.seekTo(positionMs) },
                                     valueRange = 0f..durationMs.toFloat(),
                                     modifier = Modifier.fillMaxWidth().height(24.dp)
                                 )
