@@ -922,6 +922,7 @@ private fun SettingsScreen(
     onTimerChange: (Int) -> Unit
 ) {
     var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
+    var masterVolume by remember(player) { mutableFloatStateOf(player?.volume ?: 1f) }
     val audio=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
     var volume by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }; val max=remember{audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)}
     var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
@@ -963,6 +964,21 @@ private fun SettingsScreen(
                 }
             }
             Text("Velocidade atual: ${playbackSpeed}x",color=Purple,fontSize=12.sp)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Volume master PG MUSIC",color=Color.White,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                Text("${(masterVolume*100).toInt()}%",color=Purple,fontWeight=FontWeight.Bold)
+            }
+            Text("Controle de volume próprio do player, independente do volume do Android.",color=Muted,fontSize=12.sp)
+            Slider(value=masterVolume.coerceIn(0f,1f),onValueChange={masterVolume=it;player?.volume=it},valueRange=0f..1f)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                Text("Mudo",color=Muted,fontSize=10.sp)
+                Text("Máximo",color=Muted,fontSize=10.sp)
+            }
         }
     }
     Spacer(Modifier.height(12.dp))
