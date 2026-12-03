@@ -17,6 +17,13 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import android.content.ComponentName
 import com.google.common.util.concurrent.ListenableFuture
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +46,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.rotate
@@ -415,7 +423,7 @@ fun PgMusicApp() {
                     }
                 }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
-                listOf("Início", "Músicas", "Pastas", "Playlists", "Fila", "Diagnóstico", "Ajustes").forEach { name ->
+                listOf("Início", "Pastas", "Fila", "Diagnóstico", "Ajustes").forEach { name ->
                     val icon = when(name) {
                         "Início" -> Icons.Default.Home
                         "Músicas" -> Icons.Default.LibraryMusic
@@ -442,7 +450,16 @@ fun PgMusicApp() {
                         Text("Seu som. Do seu jeito.", color = Muted, fontSize = 12.sp)
                     }
                 }
-                when(tab) {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(220)) +
+                            slideInHorizontally(animationSpec = tween(220)) { it / 14 }) togetherWith
+                            fadeOut(animationSpec = tween(150))
+                    },
+                    label = "transicao-de-telas"
+                ) { activeTab ->
+                when(activeTab) {
                     "Início" -> HomeScreen(
                         song = selectedSong,
                         artist = player?.currentMediaItem?.mediaMetadata?.artist?.toString()
@@ -465,19 +482,7 @@ fun PgMusicApp() {
                             systemVolume = target.toFloat()
                             runCatching { audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) }
                         },
-                        onLibrary = { tab = "Músicas" }
-                    )
-                    "Músicas" -> LibraryScreen(
-                        tracks = tracks,
-                        permissionGranted = permissionGranted || selectedFolder != null,
-                        searchQuery = searchQuery,
-                        onSearchChange = { searchQuery = it },
-                        onRequestPermission = { permissionLauncher.launch(permission) },
-                        onRefresh = { refreshVersion++ },
-                        isRefreshing = isRefreshing,
-                        libraryError = libraryError,
-                        onSelect = { track -> startTrack(tracks.indexOfFirst { it.uri == track.uri }) },
-                        onAddToQueue = { selected -> addTracksToQueue(selected) }
+                        onLibrary = { tab = "Pastas" }
                     )
                     "Pastas" -> FolderScreen(
                         selectedFolder = selectedFolder,
@@ -495,11 +500,6 @@ fun PgMusicApp() {
                             selectedFolder = null
                         }
                     )
-                    "Playlists" -> PlaylistScreen(
-                        tracks = tracks,
-                        onPlayPlaylist = { selected, startIndex -> playTrackSequence(selected, startIndex) },
-                        onAddToQueue = { selected -> addTracksToQueue(selected) }
-                    )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
                     else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { minutes ->
@@ -509,6 +509,7 @@ fun PgMusicApp() {
                             .setAction("com.pgmusic.player.SET_SLEEP_TIMER")
                             .putExtra("minutes", minutes))
                     }
+                }
                 }
             }
         }
@@ -562,6 +563,14 @@ private fun HomeScreen(
     var seeking by remember { mutableStateOf(false) }
     var seekValue by remember { mutableFloatStateOf(positionMs.toFloat()) }
     val shownPosition = if (seeking) seekValue.toLong() else positionMs
+    val albumScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.055f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessLow
+        ),
+        label = "pulso-da-capa"
+    )
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(18.dp))
@@ -569,7 +578,7 @@ private fun HomeScreen(
         Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
             Spacer(Modifier.height(14.dp))
-            Surface(color=Color(0xFF34214F),shape=RoundedCornerShape(26.dp),modifier=Modifier.size(148.dp)) {
+            Surface(color=Color(0xFF34214F),shape=RoundedCornerShape(26.dp),modifier=Modifier.size(148.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale }) {
                 Box(contentAlignment=Alignment.Center) {
                     Icon(Icons.Default.Album,null,tint=Purple,modifier=Modifier.size(94.dp))
                     Icon(Icons.Default.GraphicEq,null,tint=Color.White.copy(alpha=0.85f),modifier=Modifier.size(42.dp))
@@ -668,9 +677,9 @@ private fun HomeScreen(
     Spacer(Modifier.height(10.dp))
     Card(onClick = onLibrary, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.LibraryMusic, null, tint = Purple)
+            Icon(Icons.Default.Folder, null, tint = Purple)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { Text("Todas as músicas", color = Color.White, fontWeight = FontWeight.SemiBold); Text("Acesse sua coleção", color = Muted, fontSize = 12.sp) }
+            Column(Modifier.weight(1f)) { Text("Explorar pastas", color = Color.White, fontWeight = FontWeight.SemiBold); Text("Encontre suas músicas por pasta", color = Muted, fontSize = 12.sp) }
             Icon(Icons.Default.ChevronRight, null, tint = Muted)
         }
     }
