@@ -57,6 +57,8 @@ fun PgMusicApp() {
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     val latestTracks by rememberUpdatedState(tracks)
     val context = androidx.compose.ui.platform.LocalContext.current
     var player by remember { mutableStateOf<MediaController?>(null) }
@@ -77,6 +79,12 @@ fun PgMusicApp() {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+            }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                shuffleEnabled = shuffleModeEnabled
+            }
+            override fun onRepeatModeChanged(mode: Int) {
+                repeatMode = mode
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val index = activePlayer.currentMediaItemIndex
@@ -189,6 +197,26 @@ fun PgMusicApp() {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(formatTime(positionMs), color = Muted, fontSize = 10.sp)
                                     Text(formatTime(durationMs), color = Muted, fontSize = 10.sp)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
+                                        Icon(Icons.Default.Shuffle, "Aleatório", tint = if (shuffleEnabled) Purple else Muted)
+                                    }
+                                    IconButton(onClick = {
+                                        player?.let {
+                                            it.repeatMode = when (it.repeatMode) {
+                                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                                else -> Player.REPEAT_MODE_OFF
+                                            }
+                                        }
+                                    }) {
+                                        Icon(
+                                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                            "Repetição",
+                                            tint = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Purple
+                                        )
+                                    }
                                 }
                             }
                         }
