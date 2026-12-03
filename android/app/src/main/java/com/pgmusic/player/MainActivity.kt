@@ -692,6 +692,7 @@ private fun FolderScreen(
     var folderError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentDirectory) {
+        selectedFolderUris = emptySet()
         loading = true
         folderError = null
         childFolders = emptyList()
@@ -879,6 +880,7 @@ private fun PlaylistScreen(
     Spacer(Modifier.height(8.dp))
     Button(onClick={creating=true;validationMessage=null},colors=ButtonDefaults.buttonColors(containerColor=Purple)){ Icon(Icons.Default.Add,null,tint=Bg); Text("Criar playlist",color=Bg) }
     if(lists.isEmpty()) Text("Você ainda não criou playlists.",color=Muted)
+    else if(orderedLists.isEmpty()) Text("Nenhuma playlist corresponde à busca.",color=Muted)
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(bottom=18.dp)){ items(orderedLists,key={it.name}){ p ->
         val songs=p.uris.mapNotNull{u->tracks.firstOrNull{it.uri==u}}
         val unavailable=p.uris.size-songs.size
