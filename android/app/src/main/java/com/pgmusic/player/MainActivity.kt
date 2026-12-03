@@ -387,7 +387,6 @@ fun PgMusicApp() {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-                var showUpdates by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = RoundedCornerShape(14.dp), color = Purple, modifier = Modifier.size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = Bg, modifier = Modifier.size(28.dp)) }
@@ -397,23 +396,7 @@ fun PgMusicApp() {
                         Text("PG MUSIC", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                         Text("Seu som. Do seu jeito.", color = Muted, fontSize = 12.sp)
                     }
-                    IconButton(onClick = { showUpdates = true }) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = "Atualizações", tint = Purple, modifier = Modifier.size(26.dp))
-                    }
                 }
-                if (showUpdates) AlertDialog(
-                    onDismissRequest = { showUpdates = false },
-                    icon = { Icon(Icons.Default.SystemUpdate, null, tint = Purple) },
-                    title = { Text("Atualizações do PG MUSIC") },
-                    text = { Text("Versão instalada: 0.5.0\\n\\nVeja as novidades e versões disponíveis na página oficial do projeto.", color = Muted) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            showUpdates = false
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/gabriiel042010-oss/PG-MUSIC/releases"))) }
-                        }) { Text("Ver atualizações", color = Purple) }
-                    },
-                    dismissButton = { TextButton(onClick = { showUpdates = false }) { Text("Fechar", color = Muted) } }
-                )
                 when(tab) {
                     "Início" -> HomeScreen(
                         song = selectedSong,
@@ -1140,7 +1123,7 @@ private fun SettingsScreen(
             Divider(color = Muted.copy(alpha = 0.2f))
             Text("Criado por", color = Muted, fontSize = 11.sp)
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
-            Text("PG MUSIC • versão 0.5.0", color = Muted, fontSize = 10.sp)
+            Text("PG MUSIC • versão 0.5.1", color = Muted, fontSize = 10.sp)
         }
     }
     if (showTerms) AlertDialog(
