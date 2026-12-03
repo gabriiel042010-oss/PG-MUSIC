@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <application android:allowBackup="true" android:label="PG MUSIC" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:allowBackup="false" android:icon="@drawable/ic_pg_music" android:label="PG MUSIC" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service
             android:name=".PlaybackService"
             android:exported="true"

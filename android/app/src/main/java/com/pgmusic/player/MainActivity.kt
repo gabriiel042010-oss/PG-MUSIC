@@ -56,12 +56,57 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun SplashScreen() {
+    Box(
+        modifier = Modifier.fillMaxSize().background(Bg).padding(28.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Surface(
+                modifier = Modifier.size(176.dp),
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = Color(0xFF1D1030),
+                border = androidx.compose.foundation.BorderStroke(2.dp, Purple)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Headphones, contentDescription = "Logo PG MUSIC", tint = Purple, modifier = Modifier.size(104.dp))
+                    Text("PG", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+            Text("PG MUSIC", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("Sua música, seu ritmo", color = Purple, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(34.dp))
+            androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier.width(132.dp),
+                color = Purple,
+                trackColor = Panel
+            )
+        }
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Criado por", color = Muted, fontSize = 11.sp)
+            Text("@gabriel257_", color = Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 fun PgMusicApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val savedSleepSeconds = remember(context) {
         val deadline = context.getSharedPreferences("pg_music_playback", android.content.Context.MODE_PRIVATE)
             .getLong("sleep_deadline_ms", 0L)
         ((deadline - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+    }
+    var showSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(4000L)
+        showSplash = false
+    }
+    if (showSplash) {
+        SplashScreen()
+        return
     }
     var tab by remember { mutableStateOf("Início") }
     var searchQuery by remember { mutableStateOf("") }
@@ -1041,6 +1086,41 @@ private fun SettingsScreen(
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp))
     EqualizerSettings(context)
+    var showTerms by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("PG MUSIC", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Sua música, seu ritmo.", color = Muted, fontSize = 12.sp)
+            TextButton(onClick = { showTerms = true }) { Icon(Icons.Default.Description, null, tint = Purple); Spacer(Modifier.width(8.dp)); Text("Termos de Uso", color = Purple) }
+            TextButton(onClick = { showPrivacy = true }) { Icon(Icons.Default.Security, null, tint = Purple); Spacer(Modifier.width(8.dp)); Text("Privacidade e Segurança", color = Purple) }
+            Divider(color = Muted.copy(alpha = 0.2f))
+            Text("Criado por", color = Muted, fontSize = 11.sp)
+            Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
+            Text("PG MUSIC • versão 0.3.0", color = Muted, fontSize = 10.sp)
+        }
+    }
+    if (showTerms) AlertDialog(
+        onDismissRequest = { showTerms = false },
+        title = { Text("Termos de Uso") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("1. Finalidade\nO PG MUSIC é um reprodutor de áudio para arquivos disponíveis no dispositivo Android.\n\n2. Uso permitido\nUse o aplicativo de forma legal e respeite os direitos autorais das músicas reproduzidas. O usuário é responsável pelos arquivos que escolhe acessar.\n\n3. Permissões\nO acesso à biblioteca de áudio e às pastas escolhidas é solicitado para localizar e reproduzir músicas. Você pode gerenciar as permissões nas configurações do Android.\n\n4. Armazenamento\nPlaylists, preferências e configurações são armazenadas localmente no aparelho. Desinstalar o aplicativo ou limpar seus dados pode apagar essas informações.\n\n5. Disponibilidade\nO aplicativo é fornecido como está. Compatibilidade de formatos e recursos de áudio pode variar conforme o dispositivo e a versão do Android.\n\n6. Atualizações\nEstes termos podem ser atualizados em versões futuras do PG MUSIC.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { showTerms = false }) { Text("Fechar", color = Purple) } }
+    )
+    if (showPrivacy) AlertDialog(
+        onDismissRequest = { showPrivacy = false },
+        title = { Text("Privacidade e Segurança") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text("1. Dados pessoais\nO PG MUSIC não exige cadastro e não solicita nome, e-mail ou telefone.\n\n2. Arquivos de áudio\nO aplicativo acessa os arquivos de áudio autorizados pelo usuário para exibir a biblioteca e reproduzir músicas.\n\n3. Dados locais\nPlaylists, pasta selecionada e preferências são guardadas no armazenamento privado do aplicativo no próprio aparelho.\n\n4. Compartilhamento\nO aplicativo não envia sua biblioteca musical, playlists ou configurações para servidores e não possui conta ou sincronização em nuvem.\n\n5. Segurança\nO acesso à biblioteca depende das permissões concedidas pelo Android. O seletor de pastas do sistema permite escolher quais pastas o aplicativo pode acessar. Proteja também o acesso ao seu aparelho.\n\n6. Limites\nA segurança do dispositivo, backups do Android e aplicativos de terceiros está fora do controle do PG MUSIC.\n\n7. Contato\nDúvidas e sugestões: Instagram @gabriel257_.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { showPrivacy = false }) { Text("Fechar", color = Purple) } }
+    )
 }
 @Composable
 private fun EqualizerSettings(context: android.content.Context) {
