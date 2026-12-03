@@ -27,7 +27,7 @@ class PlaybackService : MediaSessionService() {
     private var sleepTimerRunnable: Runnable? = null
     private val saveStateRunnable = object : Runnable {
         override fun run() {
-            val activePlayer = mediaSession?.player
+            val activePlayer = mediaSession?.player as? ExoPlayer
             if (activePlayer != null) {
                 val sessionId = activePlayer.audioSessionId
                 if (sessionId > 0 && sessionId != attachedEqualizerSessionId) attachEqualizer(sessionId)
