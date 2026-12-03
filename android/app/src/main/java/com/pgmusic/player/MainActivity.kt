@@ -57,6 +57,7 @@ fun PgMusicApp() {
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var isSeeking by remember { mutableStateOf(false) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     val latestTracks by rememberUpdatedState(tracks)
@@ -97,9 +98,9 @@ fun PgMusicApp() {
         activePlayer.addListener(listener)
         onDispose { activePlayer.removeListener(listener) }
     }
-    LaunchedEffect(player, isPlaying, currentIndex) {
+    LaunchedEffect(player, isPlaying, currentIndex, isSeeking) {
         while (player != null) {
-            positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            if (!isSeeking) positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
             durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
             delay(500)
         }
@@ -189,8 +190,8 @@ fun PgMusicApp() {
                             if (durationMs > 0L) {
                                 Slider(
                                     value = positionMs.coerceIn(0L, durationMs).toFloat(),
-                                    onValueChange = { value -> positionMs = value.toLong() },
-                                    onValueChangeFinished = { player?.seekTo(positionMs) },
+                                    onValueChange = { value -> isSeeking = true; positionMs = value.toLong() },
+                                    onValueChangeFinished = { player?.seekTo(positionMs); isSeeking = false },
                                     valueRange = 0f..durationMs.toFloat(),
                                     modifier = Modifier.fillMaxWidth().height(24.dp)
                                 )

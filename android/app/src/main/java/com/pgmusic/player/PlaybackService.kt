@@ -29,8 +29,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         mediaSession?.run {
-            player.release()
+            val sessionPlayer = player
             release()
+            sessionPlayer.release()
         }
         mediaSession = null
         super.onDestroy()
