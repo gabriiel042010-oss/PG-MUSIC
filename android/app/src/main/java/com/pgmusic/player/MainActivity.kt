@@ -81,13 +81,19 @@ fun PgMusicApp() {
     var sleepTimerRemaining by remember(context) { mutableLongStateOf(savedSleepSeconds) }
     val latestTracks by rememberUpdatedState(tracks)
     DisposableEffect(context) {
-        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val refreshTask = Runnable { refreshVersion++ }
+        val observer = object : android.database.ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
-                refreshVersion++
+                handler.removeCallbacks(refreshTask)
+                handler.postDelayed(refreshTask, 700L)
             }
         }
         context.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observer)
-        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+        onDispose {
+            handler.removeCallbacks(refreshTask)
+            context.contentResolver.unregisterContentObserver(observer)
+        }
     }
     var selectedFolder by remember(context) {
         mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
