@@ -24,9 +24,18 @@ object AudioDiagnosticMetrics {
     private val sampleCount = AtomicLong(0L)
     private val clippedCount = AtomicLong(0L)
     private val nearLimitCount = AtomicLong(0L)
+    private val livePeakBits = AtomicLong(java.lang.Float.floatToRawIntBits(0f).toLong())
+
+    fun takeLivePeak(): Float =
+        java.lang.Float.intBitsToFloat(livePeakBits.getAndSet(java.lang.Float.floatToRawIntBits(0f).toLong()).toInt())
 
     fun record(sample: Float) {
         val magnitude = abs(sample).coerceAtMost(4f)
+        val liveBits = java.lang.Float.floatToRawIntBits(magnitude).toLong()
+        while (true) {
+            val oldLive = livePeakBits.get()
+            if (java.lang.Float.intBitsToFloat(oldLive.toInt()) >= magnitude || livePeakBits.compareAndSet(oldLive, liveBits)) break
+        }
         val bits = java.lang.Float.floatToRawIntBits(magnitude).toLong()
         while (true) {
             val old = peakBits.get()
