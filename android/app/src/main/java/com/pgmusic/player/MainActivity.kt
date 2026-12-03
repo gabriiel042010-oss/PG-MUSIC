@@ -114,11 +114,15 @@ fun PgMusicApp() {
                 repeatMode = mode
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val index = activePlayer.currentMediaItemIndex
-                if (index in latestTracks.indices) {
-                    currentIndex = index
-                    selectedSong = latestTracks[index].title
-                }
+                val uri = mediaItem?.localConfiguration?.uri?.toString()
+                val index = latestTracks.indexOfFirst { it.uri == uri }
+                currentIndex = index
+                selectedSong = mediaItem?.mediaMetadata?.title?.toString()
+                    ?: latestTracks.getOrNull(index)?.title
+                    ?: "Faixa indisponível"
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                selectedSong = "Erro ao reproduzir: ${error.errorCodeName}"
             }
         }
         activePlayer.addListener(listener)
@@ -196,6 +200,7 @@ fun PgMusicApp() {
                                 IconButton(onClick = { startTrack(currentIndex - 1) }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
                                 IconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
                                 IconButton(onClick = { startTrack(currentIndex + 1) }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
+                                IconButton(onClick = { tab = "Fila" }) { Icon(Icons.Default.QueueMusic, "Abrir fila", tint = Purple) }
                             }
                             if (durationMs > 0L) {
                                 Slider(
@@ -234,12 +239,13 @@ fun PgMusicApp() {
                     }
                 }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
-                listOf("Início", "Músicas", "Pastas", "Playlists", "Diagnóstico", "Ajustes").forEach { name ->
+                listOf("Início", "Músicas", "Pastas", "Playlists", "Fila", "Diagnóstico", "Ajustes").forEach { name ->
                     val icon = when(name) {
                         "Início" -> Icons.Default.Home
                         "Músicas" -> Icons.Default.LibraryMusic
                         "Pastas" -> Icons.Default.Folder
                         "Playlists" -> Icons.Default.QueueMusic
+                        "Fila" -> Icons.Default.PlaylistPlay
                         "Diagnóstico" -> Icons.Default.GraphicEq
                         else -> Icons.Default.Settings
                     }
@@ -286,6 +292,7 @@ fun PgMusicApp() {
                         }
                     )
                     "Playlists" -> PlaylistScreen(tracks) { track -> startTrack(tracks.indexOf(track)) }
+                    "Fila" -> QueueScreen(player = player, tracks = tracks)
                     "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
                     else -> SettingsScreen(context)
                 }
@@ -718,6 +725,88 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancelar") } }
     )
     Text("A medição acompanha PCM processado pelo pipeline do player; formatos em passthrough/offload podem não passar pelo analisador. Clipping digital no sinal não comprova distorção física do alto-falante ou fone.", color = Muted, fontSize = 11.sp)
+}
+
+@Composable
+private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
+    var queue by remember { mutableStateOf(emptyList<MediaItem>()) }
+    var currentQueueIndex by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(player) {
+        while (true) {
+            val active = player
+            if (active != null) {
+                queue = (0 until active.mediaItemCount).map { active.getMediaItemAt(it) }
+                currentQueueIndex = active.currentMediaItemIndex
+            } else {
+                queue = emptyList()
+                currentQueueIndex = -1
+            }
+            delay(500)
+        }
+    }
+
+    Text("Fila de reprodução", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Text("${queue.size} faixa(s) na sequência", color = Muted, fontSize = 13.sp)
+    Spacer(Modifier.height(10.dp))
+    OutlinedButton(onClick = { player?.clearMediaItems() }, enabled = queue.isNotEmpty()) {
+        Icon(Icons.Default.DeleteSweep, null)
+        Spacer(Modifier.width(6.dp))
+        Text("Limpar fila")
+    }
+    Spacer(Modifier.height(8.dp))
+    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+        item { Text("TOCANDO E A SEGUIR", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        if (queue.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text("A fila está vazia. Adicione músicas da biblioteca abaixo.", color = Muted, modifier = Modifier.padding(16.dp))
+                }
+            }
+        }
+        itemsIndexed(queue, key = { index, item -> item.localConfiguration?.uri?.toString() ?: "queue-$index" }) { index, item ->
+            val uri = item.localConfiguration?.uri?.toString()
+            val track = tracks.firstOrNull { it.uri == uri }
+            val title = track?.title ?: item.mediaMetadata.title?.toString() ?: "Faixa indisponível"
+            val artist = track?.artist ?: item.mediaMetadata.artist?.toString() ?: "Artista desconhecido"
+            Card(
+                colors = CardDefaults.cardColors(containerColor = if (index == currentQueueIndex) Color(0xFF302044) else Panel),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                onClick = { player?.seekToDefaultPosition(index); player?.play() }
+            ) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (index == currentQueueIndex) Icons.Default.VolumeUp else Icons.Default.MusicNote, null, tint = Purple)
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(artist + if (index == currentQueueIndex) " • Tocando agora" else "", color = Muted, fontSize = 11.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = { player?.removeMediaItem(index) }) {
+                        Icon(Icons.Default.Close, "Remover da fila", tint = Muted)
+                    }
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(12.dp))
+            Text("ADICIONAR DA BIBLIOTECA", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Toque em uma música para colocá-la no final da fila.", color = Muted, fontSize = 11.sp)
+        }
+        items(tracks, key = { "library-${it.uri}" }) { track ->
+            TextButton(onClick = {
+                val item = MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
+                    androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build()
+                ).build()
+                player?.addMediaItem(item)
+            }, enabled = player != null) {
+                Icon(Icons.Default.Add, null, tint = Purple)
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, color = Color.White, maxLines = 1)
+                    Text(track.artist, color = Muted, fontSize = 10.sp, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 @Composable
