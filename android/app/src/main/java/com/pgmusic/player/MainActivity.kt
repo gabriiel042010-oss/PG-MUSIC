@@ -24,6 +24,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +39,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -612,34 +617,32 @@ private fun HomeScreen(
             }
             Spacer(Modifier.height(15.dp))
             Row(
-                Modifier.fillMaxWidth().background(Color(0xFF09090D), RoundedCornerShape(12.dp)).padding(12.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF09090D), RoundedCornerShape(12.dp)).padding(vertical = 14.dp, horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LedLevelMeter("L", audioLevelLeft)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    Text("PICO PCM COMBINADO", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                    Text("${(maxOf(audioLevelLeft, audioLevelRight) * 100f).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    Text("LEITURA DO SINAL", color = Muted, fontSize = 8.sp)
+                    LedLevelMeter("L", audioLevelLeft)
+                    Text("${if (audioLevelLeft > 0.0001f) "%.1f".format(20.0 * kotlin.math.log10(audioLevelLeft.toDouble())) else "−60.0"} dBFS", color = Muted, fontSize = 9.sp)
                 }
-                LedLevelMeter("R", audioLevelRight)
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VolumeDown, null, tint = Muted, modifier = Modifier.size(19.dp))
-                Slider(
-                    value = systemVolume.coerceIn(0f, systemVolumeMax.toFloat()),
-                    onValueChange = onSystemVolumeChange,
-                    valueRange = 0f..systemVolumeMax.toFloat(),
-                    steps = (systemVolumeMax - 1).coerceAtLeast(0),
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(Icons.Default.VolumeUp, null, tint = Purple, modifier = Modifier.size(19.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text("MASTER", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    Text("${if (systemVolume > 0f) "%.1f".format(20.0 * kotlin.math.log10(systemVolume / systemVolumeMax.toDouble())) else "−∞"} dB", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    VerticalMasterFader(
+                        value = systemVolume / systemVolumeMax.toFloat(),
+                        onValueChange = { onSystemVolumeChange(it * systemVolumeMax) }
+                    )
+                    Text("SAÍDA", color = Muted, fontSize = 8.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    LedLevelMeter("R", audioLevelRight)
+                    Text("${if (audioLevelRight > 0.0001f) "%.1f".format(20.0 * kotlin.math.log10(audioLevelRight.toDouble())) else "−60.0"} dBFS", color = Muted, fontSize = 9.sp)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("MASTER • MUDO", color = Muted, fontSize = 8.sp, letterSpacing = 0.8.sp)
-                Text("VOLUME DO SISTEMA", color = Muted, fontSize = 8.sp, letterSpacing = 0.8.sp)
-                Text("100%", color = Muted, fontSize = 8.sp, letterSpacing = 0.8.sp)
+                Text("L • CANAL ESQUERDO", color = Muted, fontSize = 8.sp)
+                Text("FADER VERTICAL • MASTER", color = Muted, fontSize = 8.sp)
+                Text("R • CANAL DIREITO", color = Muted, fontSize = 8.sp)
             }
         }
     }
@@ -1253,54 +1256,134 @@ private fun EqualizerSettings(context: android.content.Context) {
         "Clássico" to listOf(3f,2f,1f,1f,-1f,-1f,0f,2f,3f,4f),
         "Jazz" to listOf(3f,2f,1f,2f,-1f,1f,2f,3f,3f,2f)
     )
-    fun applyBandGroup(indices: IntRange, value: Float) {
-        val editor = prefs.edit()
-        indices.forEach { index -> bands[index] = value; editor.putFloat("band_"+index,value) }
-        editor.putBoolean("enabled",true).apply()
+    fun saveBand(index: Int, value: Float) {
+        bands[index] = value.coerceIn(-12f, 12f)
+        prefs.edit().putFloat("band_" + index, bands[index]).putBoolean("enabled", true).apply()
         enabled = true
     }
-    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Equalizador de 10 bandas",color=Color.White,fontWeight=FontWeight.Bold); Text("Ajuste fino e perfis de som",color=Muted,fontSize=12.sp) }; Switch(checked=enabled,onCheckedChange={enabled=it;prefs.edit().putBoolean("enabled",it).apply()}) }
-        Text("PERFIS",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold)
-        Column {
+    fun applyPreset(values: List<Float>) {
+        values.forEachIndexed { index, value -> bands[index] = value }
+        val edit = prefs.edit().putBoolean("enabled", true)
+        values.forEachIndexed { index, value -> edit.putFloat("band_" + index, value) }
+        edit.apply()
+        enabled = true
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Equalizador de 10 bandas", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Ajuste individual de −12 a +12 dB", color = Muted, fontSize = 12.sp)
+                }
+                Switch(checked = enabled, onCheckedChange = {
+                    enabled = it
+                    prefs.edit().putBoolean("enabled", it).apply()
+                })
+            }
+            Text("PERFIS DE SOM", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             presets.chunked(4).forEach { group ->
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     group.forEach { (name, values) ->
                         OutlinedButton(
-                            onClick={ values.forEachIndexed { i,v -> bands[i]=v }; val edit=prefs.edit().putBoolean("enabled",true); values.forEachIndexed { i,v -> edit.putFloat("band_"+i,v) }; edit.apply(); enabled=true },
-                            modifier=Modifier.weight(1f).height(38.dp),
-                            contentPadding=PaddingValues(horizontal=3.dp,vertical=0.dp)
-                        ) { Text(name,fontSize=10.sp,maxLines=1) }
+                            onClick = { applyPreset(values) },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)
+                        ) { Text(name, fontSize = 10.sp, maxLines = 1) }
                     }
-                    repeat(4-group.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(4 - group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-        }
-        Text("CONTROLES RÁPIDOS",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold)
-        listOf(Triple("Graves",0..3,0),Triple("Médios",4..6,1),Triple("Agudos",7..9,2)).forEach { (name,range,groupIndex) ->
-            val average = range.map { bands[it] }.average().toFloat()
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(name,color=Muted,fontSize=12.sp,modifier=Modifier.width(54.dp))
-                Slider(value=average,onValueChange={applyBandGroup(range,it)},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.weight(1f))
-                Text((if(average>0) "+" else "")+average.toInt()+" dB",color=Purple,fontSize=10.sp,modifier=Modifier.width(42.dp))
-            }
-        }
-        Divider(color=Muted.copy(alpha=0.2f))
-        Text("MIXAGEM POR FREQUÊNCIA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
-        Row(Modifier.fillMaxWidth().padding(top=10.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.Bottom) {
-            labels.forEachIndexed { i,label ->
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text((if(bands[i]>0) "+" else "")+bands[i].toInt(),color=if(bands[i]==0f) Muted else Purple,fontSize=9.sp,fontWeight=FontWeight.Bold)
-                    Box(Modifier.width(25.dp).height(116.dp),contentAlignment=Alignment.Center) {
-                        Slider(value=bands[i],onValueChange={v->bands[i]=v;prefs.edit().putFloat("band_"+i,v).apply()},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.width(108.dp).height(25.dp).rotate(270f))
-                    }
-                    Text(label.replace(" ","\\n"),color=Muted,fontSize=8.sp,lineHeight=9.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            Text("GRAVES • MÉDIOS • AGUDOS", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            listOf("Graves" to (0..3), "Médios" to (4..6), "Agudos" to (7..9)).forEach { (name, range) ->
+                val average = range.map { bands[it] }.average().toFloat()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, color = Muted, fontSize = 12.sp, modifier = Modifier.width(58.dp))
+                    Slider(
+                        value = average,
+                        onValueChange = { value ->
+                            range.forEach { bands[it] = value }
+                            val edit = prefs.edit().putBoolean("enabled", true)
+                            range.forEach { edit.putFloat("band_" + it, value) }
+                            edit.apply()
+                            enabled = true
+                        },
+                        valueRange = -12f..12f,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("%+.0f dB".format(average), color = Purple, fontSize = 10.sp, modifier = Modifier.width(48.dp))
                 }
             }
+            Divider(color = Muted.copy(alpha = 0.25f))
+            Text("AJUSTE POR FREQUÊNCIA", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            labels.chunked(2).forEachIndexed { rowIndex, pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEachIndexed { colIndex, label ->
+                        val index = rowIndex * 2 + colIndex
+                        Column(
+                            Modifier.weight(1f).background(Color(0xFF101017), RoundedCornerShape(10.dp)).padding(horizontal = 9.dp, vertical = 7.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("%+.1f".format(bands[index]) + " dB", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = bands[index],
+                                onValueChange = { saveBand(index, it) },
+                                valueRange = -12f..12f,
+                                enabled = enabled,
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("−12", color = Muted, fontSize = 8.sp)
+                                Text("0", color = Muted, fontSize = 8.sp)
+                                Text("+12 dB", color = Muted, fontSize = 8.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            Text("Os ganhos são aplicados pelo equalizador disponível no aparelho; a quantidade de bandas suportadas pode variar.", color = Muted, fontSize = 10.sp)
+            TextButton(onClick = {
+                for (i in 0 until 10) bands[i] = 0f
+                val edit = prefs.edit().putBoolean("enabled", false)
+                for (i in 0 until 10) edit.putFloat("band_" + i, 0f)
+                edit.apply()
+                enabled = false
+            }) { Text("Redefinir equalizador", color = Purple) }
         }
-        Text("O número de bandas físicas pode variar conforme o aparelho.",color=Muted,fontSize=11.sp)
-        TextButton(onClick={for(i in 0 until 10) bands[i]=0f; val e=prefs.edit().putBoolean("enabled",false); for(i in 0 until 10)e.putFloat("band_"+i,0f);e.apply();enabled=false}) { Text("Redefinir equalizador",color=Purple) }
-    } }
+    }
+}
+
+@Composable
+private fun VerticalMasterFader(value: Float, onValueChange: (Float) -> Unit) {
+    val fraction = value.coerceIn(0f, 1f)
+    androidx.compose.foundation.Canvas(
+        modifier = Modifier.width(54.dp).height(150.dp).pointerInput(Unit) {
+            fun update(y: Float) {
+                onValueChange((1f - (y / size.height).coerceIn(0f, 1f)))
+            }
+            detectTapGestures { update(it.y) }
+        }.pointerInput(Unit) {
+            detectDragGestures { change, _ ->
+                change.consume()
+                onValueChange(1f - (change.position.y / size.height).coerceIn(0f, 1f))
+            }
+        }
+    ) {
+        val centerX = size.width / 2f
+        val top = 8.dp.toPx()
+        val bottom = size.height - 8.dp.toPx()
+        drawLine(Color(0xFF51445F), Offset(centerX, top), Offset(centerX, bottom), strokeWidth = 7.dp.toPx())
+        for (step in 0..10) {
+            val y = bottom - (bottom - top) * step / 10f
+            drawLine(Color(0xFF8D7A9E), Offset(centerX - 12.dp.toPx(), y), Offset(centerX - 7.dp.toPx(), y), strokeWidth = 1.dp.toPx())
+        }
+        val thumbY = bottom - (bottom - top) * fraction
+        drawLine(Purple, Offset(centerX, thumbY), Offset(centerX, bottom), strokeWidth = 7.dp.toPx())
+        drawRoundRect(Color(0xFFE8D8FF), Offset(centerX - 17.dp.toPx(), thumbY - 6.dp.toPx()), androidx.compose.ui.geometry.Size(34.dp.toPx(), 12.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+        drawRoundRect(Purple, Offset(centerX - 17.dp.toPx(), thumbY - 6.dp.toPx()), androidx.compose.ui.geometry.Size(34.dp.toPx(), 12.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+    }
 }
 @Composable
 private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: Boolean) {
