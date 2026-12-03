@@ -341,10 +341,17 @@ fun PgMusicApp() {
                     selectedSong = "Nenhuma música selecionada"
                 }
             } catch (error: Exception) {
+                tracks = emptyList()
+                currentIndex = -1
                 libraryError = "Não foi possível atualizar a biblioteca. Verifique a permissão da pasta e tente novamente."
             } finally {
                 isRefreshing = false
             }
+        } else {
+            tracks = emptyList()
+            currentIndex = -1
+            libraryError = null
+            if (player?.currentMediaItem == null) selectedSong = "Nenhuma música selecionada"
         }
     }
 
