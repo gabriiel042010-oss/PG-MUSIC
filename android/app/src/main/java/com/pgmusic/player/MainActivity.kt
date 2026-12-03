@@ -786,8 +786,49 @@ private fun EqualizerSettings(context: android.content.Context) {
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     val bands = remember { mutableStateListOf<Float>().apply { repeat(10) { add(prefs.getFloat("band_" + it, 0f)) } } }
     val labels = listOf("31 Hz","62 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz")
+    val presets = listOf(
+        "Flat" to listOf(0f,0f,0f,0f,0f,0f,0f,0f,0f,0f),
+        "Graves" to listOf(5f,5f,4f,3f,1f,0f,0f,0f,0f,0f),
+        "Agudos" to listOf(0f,0f,0f,0f,0f,1f,2f,4f,5f,5f),
+        "Vocal" to listOf(-2f,-1f,0f,2f,4f,4f,3f,1f,-1f,-2f),
+        "Rock" to listOf(4f,3f,1f,-1f,-2f,1f,3f,4f,4f,3f),
+        "Pop" to listOf(-1f,1f,3f,4f,2f,0f,1f,2f,3f,2f),
+        "Clássico" to listOf(3f,2f,1f,1f,-1f,-1f,0f,2f,3f,4f),
+        "Jazz" to listOf(3f,2f,1f,2f,-1f,1f,2f,3f,3f,2f)
+    )
+    fun applyBandGroup(indices: IntRange, value: Float) {
+        val editor = prefs.edit()
+        indices.forEach { index -> bands[index] = value; editor.putFloat("band_"+index,value) }
+        editor.putBoolean("enabled",true).apply()
+        enabled = true
+    }
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Equalizador de 10 bandas",color=Color.White,fontWeight=FontWeight.Bold); Text("Ajuste de graves, médios e agudos",color=Muted,fontSize=12.sp) }; Switch(checked=enabled,onCheckedChange={enabled=it;prefs.edit().putBoolean("enabled",it).apply()}) }
+        Row(verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Equalizador de 10 bandas",color=Color.White,fontWeight=FontWeight.Bold); Text("Ajuste fino e perfis de som",color=Muted,fontSize=12.sp) }; Switch(checked=enabled,onCheckedChange={enabled=it;prefs.edit().putBoolean("enabled",it).apply()}) }
+        Text("PERFIS",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold)
+        Column {
+            presets.chunked(4).forEach { group ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    group.forEach { (name, values) ->
+                        OutlinedButton(
+                            onClick={ values.forEachIndexed { i,v -> bands[i]=v }; val edit=prefs.edit().putBoolean("enabled",true); values.forEachIndexed { i,v -> edit.putFloat("band_"+i,v) }; edit.apply(); enabled=true },
+                            modifier=Modifier.weight(1f).height(38.dp),
+                            contentPadding=PaddingValues(horizontal=3.dp,vertical=0.dp)
+                        ) { Text(name,fontSize=10.sp,maxLines=1) }
+                    }
+                    repeat(4-group.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Text("CONTROLES RÁPIDOS",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold)
+        listOf(Triple("Graves",0..3,0),Triple("Médios",4..6,1),Triple("Agudos",7..9,2)).forEach { (name,range,groupIndex) ->
+            val average = range.map { bands[it] }.average().toFloat()
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(name,color=Muted,fontSize=12.sp,modifier=Modifier.width(54.dp))
+                Slider(value=average,onValueChange={applyBandGroup(range,it)},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.weight(1f))
+                Text((if(average>0) "+" else "")+average.toInt()+" dB",color=Purple,fontSize=10.sp,modifier=Modifier.width(42.dp))
+            }
+        }
+        Divider(color=Muted.copy(alpha=0.2f))
         labels.forEachIndexed { i,label -> Row(verticalAlignment=Alignment.CenterVertically) { Text(label,color=Muted,fontSize=11.sp,modifier=Modifier.width(48.dp)); Slider(value=bands[i],onValueChange={v->bands[i]=v;prefs.edit().putFloat("band_"+i,v).apply()},valueRange=-12f..12f,enabled=enabled,modifier=Modifier.weight(1f)); Text((if(bands[i]>0) "+" else "")+bands[i].toInt()+" dB",color=Purple,fontSize=10.sp,modifier=Modifier.width(42.dp)) } }
         Text("O número de bandas físicas pode variar conforme o aparelho.",color=Muted,fontSize=11.sp)
         TextButton(onClick={for(i in 0 until 10) bands[i]=0f; val e=prefs.edit().putBoolean("enabled",false); for(i in 0 until 10)e.putFloat("band_"+i,0f);e.apply();enabled=false}) { Text("Redefinir equalizador",color=Purple) }
