@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PgMusicApp() {
     var tab by remember { mutableStateOf("Início") }
+    var searchQuery by remember { mutableStateOf("") }
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
     var currentIndex by remember { mutableIntStateOf(-1) }
@@ -251,9 +252,14 @@ fun PgMusicApp() {
                 }
                 when(tab) {
                     "Início" -> HomeScreen(selectedSong, tracks.size) { tab = "Músicas" }
-                    "Músicas" -> LibraryScreen(tracks, permissionGranted,
+                    "Músicas" -> LibraryScreen(
+                        tracks = tracks,
+                        permissionGranted = permissionGranted,
+                        searchQuery = searchQuery,
+                        onSearchChange = { searchQuery = it },
                         onRequestPermission = { permissionLauncher.launch(permission) },
-                        onSelect = { track -> startTrack(tracks.indexOf(track)) })
+                        onSelect = { track -> startTrack(tracks.indexOf(track)) }
+                    )
                     "Pastas" -> SimpleScreen("Pastas do dispositivo", "A seleção manual de pastas será adicionada em seguida.", Icons.Default.FolderOpen)
                     "Playlists" -> SimpleScreen("Suas playlists", "Aqui você poderá criar e organizar suas listas.", Icons.Default.QueueMusic)
                     else -> SimpleScreen("Configurações", "Busca automática • Escolher pastas • Equalizador", Icons.Default.Tune)
@@ -301,11 +307,45 @@ private fun HomeScreen(song: String, count: Int, onLibrary: () -> Unit) {
 private fun LibraryScreen(
     tracks: List<AudioTrack>,
     permissionGranted: Boolean,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
     onRequestPermission: () -> Unit,
     onSelect: (AudioTrack) -> Unit
 ) {
+    val filteredTracks = remember(tracks, searchQuery) {
+        if (searchQuery.isBlank()) tracks
+        else tracks.filter { track ->
+            track.title.contains(searchQuery, ignoreCase = true) ||
+                track.artist.contains(searchQuery, ignoreCase = true) ||
+                track.album.contains(searchQuery, ignoreCase = true)
+        }
+    }
     Text("Biblioteca", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Músicas encontradas no celular", color = Muted)
+    Spacer(Modifier.height(14.dp))
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = onSearchChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        placeholder = { Text("Buscar música, artista ou álbum…", color = Muted) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Buscar", tint = Purple) },
+        trailingIcon = {
+            if (searchQuery.isNotEmpty()) {
+                IconButton(onClick = { onSearchChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "Limpar busca", tint = Muted)
+                }
+            }
+        },
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedBorderColor = Purple,
+            unfocusedBorderColor = Panel,
+            cursorColor = Purple
+        )
+    )
     Spacer(Modifier.height(14.dp))
     if (!permissionGranted) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
@@ -322,10 +362,12 @@ private fun LibraryScreen(
         }
     } else if (tracks.isEmpty()) {
         Text("Nenhuma música encontrada. Adicione arquivos de áudio ao dispositivo e atualize a biblioteca.", color = Muted)
+    } else if (filteredTracks.isEmpty()) {
+        Text("Nenhuma música corresponde a “$searchQuery”.", color = Muted)
     } else {
-        Text("${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
+        Text("${filteredTracks.size} de ${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
         LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tracks, key = { it.id }) { track ->
+            items(filteredTracks, key = { it.id }) { track ->
                 Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.MusicNote, null, tint = Purple)
