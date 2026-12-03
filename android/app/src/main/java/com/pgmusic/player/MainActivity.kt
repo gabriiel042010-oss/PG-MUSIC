@@ -180,11 +180,13 @@ fun PgMusicApp() {
     val audioManager = remember(context) { context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
     val systemVolumeMax = remember(audioManager) { audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var systemVolume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
-    var audioLevel by remember { mutableFloatStateOf(0f) }
+    var audioLevelLeft by remember { mutableFloatStateOf(0f) }
+    var audioLevelRight by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying) {
         while (true) {
-            val peak = AudioDiagnosticMetrics.takeLivePeak().coerceIn(0f, 1f)
-            audioLevel = if (isPlaying) maxOf(peak, audioLevel * 0.78f) else audioLevel * 0.68f
+            val (leftPeak, rightPeak) = AudioDiagnosticMetrics.takeLivePeaks()
+            audioLevelLeft = if (isPlaying) maxOf(leftPeak, audioLevelLeft * 0.78f) else audioLevelLeft * 0.68f
+            audioLevelRight = if (isPlaying) maxOf(rightPeak, audioLevelRight * 0.78f) else audioLevelRight * 0.68f
             systemVolume = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
             delay(80L)
         }
@@ -451,7 +453,8 @@ fun PgMusicApp() {
                         onSeek = { player?.seekTo(it) },
                         systemVolume = systemVolume,
                         systemVolumeMax = systemVolumeMax,
-                        audioLevel = audioLevel,
+                        audioLevelLeft = audioLevelLeft,
+                        audioLevelRight = audioLevelRight,
                         onSystemVolumeChange = { value ->
                             val target = value.toInt().coerceIn(0, systemVolumeMax)
                             systemVolume = target.toFloat()
@@ -546,7 +549,8 @@ private fun HomeScreen(
     onSeek: (Long) -> Unit,
     systemVolume: Float,
     systemVolumeMax: Int,
-    audioLevel: Float,
+    audioLevelLeft: Float,
+    audioLevelRight: Float,
     onSystemVolumeChange: (Float) -> Unit,
     onLibrary: () -> Unit
 ) {
@@ -612,13 +616,13 @@ private fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LedLevelMeter("L", audioLevel)
+                LedLevelMeter("L", audioLevelLeft)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                     Text("PICO PCM COMBINADO", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                    Text("${(audioLevel * 100f).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("${(maxOf(audioLevelLeft, audioLevelRight) * 100f).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     Text("LEITURA DO SINAL", color = Muted, fontSize = 8.sp)
                 }
-                LedLevelMeter("R", audioLevel)
+                LedLevelMeter("R", audioLevelRight)
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
