@@ -882,10 +882,12 @@ private fun SettingsScreen(
                 Text("Tempo restante: ${formatTime(timerRemaining * 1000L)}",color=Purple,fontWeight=FontWeight.Bold)
                 Text("Programado para ${timerMinutes} minutos",color=Muted,fontSize=11.sp)
             } else Text("Nenhum temporizador ativo",color=Muted,fontSize=12.sp)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                listOf(15,30,45,60,90,120).forEach { minutes ->
-                    OutlinedButton(onClick={onTimerChange(minutes)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
-                        Text(if(minutes>=60) "${minutes/60}h" else "${minutes}m",fontSize=10.sp)
+            listOf(15,30,45,60,90,120).chunked(3).forEach { rowMinutes ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    rowMinutes.forEach { minutes ->
+                        OutlinedButton(onClick={onTimerChange(minutes)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
+                            Text(if(minutes>=60) "${minutes/60}h" else "${minutes}m",fontSize=11.sp)
+                        }
                     }
                 }
             }
@@ -897,11 +899,13 @@ private fun SettingsScreen(
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("Velocidade de reprodução",color=Color.White,fontWeight=FontWeight.SemiBold)
             Text("Ajuste a velocidade sem alterar a fila.",color=Muted,fontSize=12.sp)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                listOf(0.75f,1f,1.25f,1.5f,1.75f,2f).forEach { speed ->
-                    val label = if(speed==1f) "1x" else "${speed}x"
-                    OutlinedButton(onClick={playbackSpeed=speed;player?.setPlaybackSpeed(speed)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
-                        Text(label,fontSize=10.sp,color=if(playbackSpeed==speed) Purple else Color.White)
+            listOf(0.75f,1f,1.25f,1.5f,1.75f,2f).chunked(3).forEach { rowSpeeds ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    rowSpeeds.forEach { speed ->
+                        val label = if(speed==1f) "1x" else "${speed}x"
+                        OutlinedButton(onClick={playbackSpeed=speed;player?.setPlaybackSpeed(speed)},modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)) {
+                            Text(label,fontSize=11.sp,color=if(playbackSpeed==speed) Purple else Color.White)
+                        }
                     }
                 }
             }
