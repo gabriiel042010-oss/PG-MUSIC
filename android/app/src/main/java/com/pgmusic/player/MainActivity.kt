@@ -504,7 +504,8 @@ private fun FolderScreen(
     onClearFolder: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var currentDirectoryUri by remember(selectedFolder) { mutableStateOf(selectedFolder) }
+    var folderStack by remember(selectedFolder) { mutableStateOf(emptyList<Uri>()) }
+    val currentDirectoryUri = folderStack.lastOrNull() ?: selectedFolder
     var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var audioCount by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
@@ -518,7 +519,7 @@ private fun FolderScreen(
         try {
             val directory = currentDirectoryUri?.let { uri ->
                 if (uri == selectedFolder) DocumentFile.fromTreeUri(context, uri)
-                else DocumentFile.fromSingleUri(context, uri)
+                else DocumentFile.fromTreeUri(context, uri)
             }
             if (directory == null) {
                 folderError = "Escolha uma pasta principal para visualizar suas subpastas."
@@ -572,7 +573,7 @@ private fun FolderScreen(
     Spacer(Modifier.height(12.dp))
     if (selectedFolder != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (currentDirectoryUri != selectedFolder) {
+            if (folderStack.isNotEmpty()) {
                 TextButton(onClick = {
                     val parent = runCatching {
                         val doc = DocumentFile.fromSingleUri(context, currentDirectoryUri!!)
@@ -581,7 +582,7 @@ private fun FolderScreen(
                     currentDirectoryUri = parent ?: selectedFolder
                 }) { Icon(Icons.Default.ArrowBack, null, tint = Purple); Text("Voltar", color = Purple) }
             }
-            Text(if (currentDirectoryUri == selectedFolder) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(if (folderStack.isEmpty()) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Text("$audioCount música(s) nesta pasta", color = Muted, fontSize = 12.sp)
         if (loading) {
@@ -594,7 +595,7 @@ private fun FolderScreen(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
                 items(childFolders, key = { it.uri.toString() }) { folder ->
                     Card(
-                        onClick = { currentDirectoryUri = folder.uri },
+                        onClick = { folderStack = folderStack + folder.uri },
                         colors = CardDefaults.cardColors(containerColor = Panel),
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                         shape = RoundedCornerShape(13.dp)
