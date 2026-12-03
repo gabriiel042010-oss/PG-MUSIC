@@ -1,13 +1,14 @@
 package com.pgmusic.player
 
 import android.Manifest
-import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.DocumentsContract
+import android.media.MediaMetadataRetriever
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -35,13 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Bg = Color(0xFF09090D)
 private val Panel = Color(0xFF171720)
 private val Purple = Color(0xFFAA72FF)
 private val Muted = Color(0xFFAAA5B8)
 
-data class AudioTrack(val id: Long, val title: String, val artist: String, val album: String)
+data class AudioTrack(val uri: String, val title: String, val artist: String, val album: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,7 +134,7 @@ fun PgMusicApp() {
         if (tracks.isEmpty()) return
         val safeIndex = ((index % tracks.size) + tracks.size) % tracks.size
         val mediaItems = tracks.map { track ->
-            val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, track.id)
+            val uri = Uri.parse(track.uri)
             MediaItem.Builder().setUri(uri).setMediaMetadata(
                 androidx.media3.common.MediaMetadata.Builder()
                     .setTitle(track.title)
@@ -160,35 +163,11 @@ fun PgMusicApp() {
         permissionGranted = granted
     }
 
-    LaunchedEffect(permissionGranted) {
-        if (permissionGranted) {
-            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM
-            )
-            val found = mutableListOf<AudioTrack>()
-            context.contentResolver.query(
-                collection, projection,
-                "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
-                "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                while (cursor.moveToNext()) {
-                    found.add(AudioTrack(
-                        cursor.getLong(idCol),
-                        cursor.getString(titleCol) ?: "Faixa sem título",
-                        cursor.getString(artistCol) ?: "Artista desconhecido",
-                        cursor.getString(albumCol) ?: "Álbum desconhecido"
-                    ))
-                }
-            }
-            tracks = found
+    LaunchedEffect(permissionGranted, selectedFolder) {
+        if (permissionGranted || selectedFolder != null) {
+            tracks = loadAudioTracks(context, selectedFolder)
+            currentIndex = -1
+            selectedSong = "Nenhuma música selecionada"
         }
     }
 
@@ -273,7 +252,7 @@ fun PgMusicApp() {
                     "Início" -> HomeScreen(selectedSong, tracks.size) { tab = "Músicas" }
                     "Músicas" -> LibraryScreen(
                         tracks = tracks,
-                        permissionGranted = permissionGranted,
+                        permissionGranted = permissionGranted || selectedFolder != null,
                         searchQuery = searchQuery,
                         onSearchChange = { searchQuery = it },
                         onRequestPermission = { permissionLauncher.launch(permission) },
@@ -397,7 +376,7 @@ private fun LibraryScreen(
     } else {
         Text("${filteredTracks.size} de ${tracks.size} faixas", color = Purple, fontWeight = FontWeight.SemiBold)
         LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filteredTracks, key = { it.id }) { track ->
+            items(filteredTracks, key = { it.uri }) { track ->
                 Card(onClick = { onSelect(track) }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.MusicNote, null, tint = Purple)
@@ -450,7 +429,7 @@ private fun FolderScreen(
         }
     }
     Spacer(Modifier.height(12.dp))
-    Text("A autorização da pasta fica salva no aparelho. A leitura das músicas dessa pasta será integrada à biblioteca na próxima etapa.", color = Muted, fontSize = 12.sp)
+    Text("As músicas encontradas nessa pasta aparecem na aba Músicas. Se remover a pasta, a biblioteca geral do celular volta a ser usada.", color = Muted, fontSize = 12.sp)
 }
 
 @Composable
@@ -468,6 +447,90 @@ private fun SimpleScreen(title: String, description: String, icon: androidx.comp
     }
 }
 
+
+private suspend fun loadAudioTracks(
+    context: android.content.Context,
+    folderUri: Uri?
+): List<AudioTrack> = withContext(Dispatchers.IO) {
+    val found = mutableListOf<AudioTrack>()
+    if (folderUri == null) {
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM
+        )
+        context.contentResolver.query(
+            collection, projection,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val uri = Uri.withAppendedPath(collection, id.toString())
+                found.add(AudioTrack(
+                    uri.toString(),
+                    cursor.getString(titleCol) ?: "Faixa sem título",
+                    cursor.getString(artistCol) ?: "Artista desconhecido",
+                    cursor.getString(albumCol) ?: "Álbum desconhecido"
+                ))
+            }
+        }
+    } else {
+        val treeId = DocumentsContract.getTreeDocumentId(folderUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(folderUri, treeId)
+        collectAudioDocuments(context, folderUri, childrenUri, found)
+    }
+    found.sortedBy { it.title.lowercase() }
+}
+
+private fun collectAudioDocuments(
+    context: android.content.Context,
+    treeUri: Uri,
+    childrenUri: Uri,
+    output: MutableList<AudioTrack>
+) {
+    val projection = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE
+    )
+    context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+        val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        while (cursor.moveToNext()) {
+            val documentId = cursor.getString(idColumn)
+            val name = cursor.getString(nameColumn) ?: "Faixa sem título"
+            val mime = cursor.getString(mimeColumn) ?: ""
+            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                val nested = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+                collectAudioDocuments(context, treeUri, nested, output)
+            } else if (mime.startsWith("audio/") || name.substringAfterLast('.', "").lowercase() in setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma")) {
+                val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                val retriever = MediaMetadataRetriever()
+                var title = name.substringBeforeLast('.').ifBlank { name }
+                var artist = "Artista desconhecido"
+                var album = "Álbum desconhecido"
+                try {
+                    retriever.setDataSource(context, fileUri)
+                    title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: title
+                    artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: artist
+                    album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: album
+                } catch (_: Exception) {
+                } finally {
+                    runCatching { retriever.release() }
+                }
+                output.add(AudioTrack(fileUri.toString(), title, artist, album))
+            }
+        }
+    }
+}
 
 private fun formatTime(milliseconds: Long): String {
     val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
