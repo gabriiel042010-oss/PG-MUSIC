@@ -379,6 +379,8 @@ fun PgMusicApp() {
                     )
                     "Pastas" -> FolderScreen(
                         selectedFolder = selectedFolder,
+                        refreshVersion = refreshVersion,
+                        onRefresh = { refreshVersion++ },
                         onSelectTrack = { track -> startTrack(tracks.indexOf(track)) },
                         onAddTracksToQueue = { selected -> addTracksToQueue(selected) },
                         onChooseFolder = { folderPicker.launch(selectedFolder) },
@@ -702,6 +704,8 @@ private fun LibraryScreen(
 @Composable
 private fun FolderScreen(
     selectedFolder: Uri?,
+    refreshVersion: Int,
+    onRefresh: () -> Unit,
     onSelectTrack: (AudioTrack) -> Unit,
     onAddTracksToQueue: (List<AudioTrack>) -> Unit,
     onChooseFolder: () -> Unit,
@@ -718,7 +722,7 @@ private fun FolderScreen(
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(currentDirectory) {
+    LaunchedEffect(currentDirectory, refreshVersion) {
         selectedFolderUris = emptySet()
         loading = true
         folderError = null
@@ -779,7 +783,11 @@ private fun FolderScreen(
             if (folderStack.isNotEmpty()) {
                 TextButton(onClick = { folderStack = folderStack.dropLast(1) }) { Icon(Icons.Default.ArrowBack, null, tint = Purple); Text("Voltar", color = Purple) }
             }
-            Text(if (folderStack.isEmpty()) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(if (folderStack.isEmpty()) "PASTA PRINCIPAL" else "SUBPASTAS", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick=onRefresh,enabled=!loading) {
+                if(loading) CircularProgressIndicator(modifier=Modifier.size(18.dp),color=Purple,strokeWidth=2.dp)
+                else Icon(Icons.Default.Refresh,"Atualizar pasta",tint=Purple)
+            }
         }
         Text("${folderTracks.size} música(s) nesta pasta e subpastas", color = Muted, fontSize = 12.sp)
         if (folderStack.isNotEmpty()) {
