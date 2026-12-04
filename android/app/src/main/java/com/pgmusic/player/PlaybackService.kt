@@ -1,6 +1,7 @@
 package com.pgmusic.player
 
 import android.media.audiofx.Equalizer
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -8,6 +9,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.AudioAttributes
@@ -22,6 +29,7 @@ import androidx.media3.session.MediaSessionService
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val queuePrefs by lazy { getSharedPreferences("pg_music_playback", MODE_PRIVATE) }
     private val stateHandler = Handler(Looper.getMainLooper())
     private var sleepTimerRunnable: Runnable? = null
@@ -42,6 +50,7 @@ class PlaybackService : MediaSessionService() {
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             mediaSession?.player?.let { savePlaybackState(it) }
+            mediaItem?.let(::loadLockScreenArtwork)
         }
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
@@ -93,6 +102,35 @@ class PlaybackService : MediaSessionService() {
         stateHandler.postDelayed(saveStateRunnable, 5000L)
         if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
     }
+    private fun loadLockScreenArtwork(mediaItem: MediaItem) {
+        val uri = mediaItem.localConfiguration?.uri ?: return
+        val currentPlayer = mediaSession?.player as? ExoPlayer ?: return
+        if (mediaItem.mediaMetadata.artworkData != null) return
+        artworkScope.launch {
+            val artwork = withContext(Dispatchers.IO) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(this@PlaybackService, uri)
+                    retriever.embeddedPicture
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            } ?: return@launch
+
+            val index = currentPlayer.currentMediaItemIndex
+            val current = currentPlayer.currentMediaItem ?: return@launch
+            if (index < 0 || current.localConfiguration?.uri != uri) return@launch
+            val updatedMetadata = current.mediaMetadata.buildUpon()
+                .setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                .build()
+            currentPlayer.replaceMediaItem(index, current.buildUpon()
+                .setMediaMetadata(updatedMetadata)
+                .build())
+        }
+    }
+
     private fun attachEqualizer(sessionId: Int) {
         runCatching { equalizer?.release() }
         equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()
@@ -231,6 +269,7 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
     override fun onDestroy() {
+        artworkScope.cancel()
         stateHandler.removeCallbacks(saveStateRunnable)
         sleepTimerRunnable?.let(stateHandler::removeCallbacks)
         sleepTimerRunnable = null
