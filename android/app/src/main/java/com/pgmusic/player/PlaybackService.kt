@@ -1,5 +1,7 @@
 package com.pgmusic.player
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.audiofx.Equalizer
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -11,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -30,6 +33,7 @@ import androidx.media3.session.MediaSessionService
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var artworkLoadJob: Job? = null
     private val queuePrefs by lazy { getSharedPreferences("pg_music_playback", MODE_PRIVATE) }
     private val stateHandler = Handler(Looper.getMainLooper())
     private var sleepTimerRunnable: Runnable? = null
@@ -104,15 +108,46 @@ class PlaybackService : MediaSessionService() {
         if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
     }
     private fun loadLockScreenArtwork(mediaItem: MediaItem) {
+        artworkLoadJob?.cancel()
+        artworkLoadJob = null
         val uri = mediaItem.localConfiguration?.uri ?: return
         val currentPlayer = mediaSession?.player as? ExoPlayer ?: return
         if (mediaItem.mediaMetadata.artworkData != null) return
-        artworkScope.launch {
+
+        artworkLoadJob = artworkScope.launch {
             val artwork = withContext(Dispatchers.IO) {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(this@PlaybackService, uri)
-                    retriever.embeddedPicture
+                    val embedded = retriever.embeddedPicture ?: return@withContext null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(embedded, 0, embedded.size, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+                    var sampleSize = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 512) {
+                        sampleSize *= 2
+                    }
+                    val bitmap = BitmapFactory.decodeByteArray(
+                        embedded,
+                        0,
+                        embedded.size,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = sampleSize
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        }
+                    ) ?: return@withContext null
+                    try {
+                        java.io.ByteArrayOutputStream().use { output ->
+                            if (bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
+                                output.toByteArray()
+                            } else {
+                                null
+                            }
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
                 } catch (_: Exception) {
                     null
                 } finally {
@@ -120,6 +155,7 @@ class PlaybackService : MediaSessionService() {
                 }
             } ?: return@launch
 
+            if (mediaSession?.player !== currentPlayer) return@launch
             val index = currentPlayer.currentMediaItemIndex
             val current = currentPlayer.currentMediaItem ?: return@launch
             if (index < 0 || current.localConfiguration?.uri != uri) return@launch
@@ -218,21 +254,28 @@ class PlaybackService : MediaSessionService() {
         runCatching {
             val array = JSONArray(raw)
             val items = ArrayList<MediaItem>(array.length())
+            val originalIndices = ArrayList<Int>(array.length())
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: continue
+                val uriString = item.optString("uri").takeIf { it.isNotBlank() } ?: continue
+                val parsedUri = Uri.parse(uriString)
+                if (parsedUri.scheme !in setOf("content", "file")) continue
                 val metadata = MediaMetadata.Builder()
                     .setTitle(item.optString("title").ifBlank { "Faixa sem título" })
                     .setArtist(item.optString("artist"))
                     .setAlbumTitle(item.optString("album"))
                     .build()
-                items.add(MediaItem.Builder().setUri(Uri.parse(uri)).setMediaMetadata(metadata).build())
+                items.add(MediaItem.Builder().setUri(parsedUri).setMediaMetadata(metadata).build())
+                originalIndices.add(index)
             }
             if (items.isEmpty()) {
                 clearInvalidPlaybackState()
                 return
             }
-            val currentIndex = queuePrefs.getInt("current_index", 0).coerceIn(0, items.lastIndex)
+            val savedIndex = queuePrefs.getInt("current_index", 0).coerceAtLeast(0)
+            val currentIndex = originalIndices.indices.minByOrNull {
+                kotlin.math.abs(originalIndices[it] - savedIndex)
+            } ?: 0
             val position = queuePrefs.getLong("position_ms", 0L).coerceAtLeast(0L)
             player.setMediaItems(items, currentIndex, position)
             player.shuffleModeEnabled = queuePrefs.getBoolean("shuffle_enabled", false)
@@ -279,6 +322,8 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
     override fun onDestroy() {
+        artworkLoadJob?.cancel()
+        artworkLoadJob = null
         artworkScope.cancel()
         stateHandler.removeCallbacks(saveStateRunnable)
         sleepTimerRunnable?.let(stateHandler::removeCallbacks)
