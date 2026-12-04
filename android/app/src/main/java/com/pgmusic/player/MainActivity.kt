@@ -84,6 +84,10 @@ private fun applyAppAppearance(theme: String, accent: String) {
         "azul" -> Color(0xFF64B5F6)
         "verde" -> Color(0xFF66D6A5)
         "rosa" -> Color(0xFFFF79B8)
+        "ciano" -> Color(0xFF55DDE0)
+        "laranja" -> Color(0xFFFFA45B)
+        "vermelho" -> Color(0xFFFF6B6B)
+        "dourado" -> Color(0xFFE7C45A)
         else -> Color(0xFFAA72FF)
     }
 }
@@ -239,8 +243,9 @@ fun PgMusicApp() {
     var appTheme by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("app_theme", "amoled") ?: "amoled") }
     var appAccent by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("app_accent", "roxo") ?: "roxo") }
     var compactMiniPlayer by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getBoolean("compact_mini_player", false)) }
+    var startScreen by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("start_screen", "Início") ?: "Início") }
     LaunchedEffect(appTheme, appAccent) { applyAppAppearance(appTheme, appAccent) }
-    var tab by remember { mutableStateOf("Início") }
+    var tab by remember { mutableStateOf(startScreen) }
     var searchQuery by remember { mutableStateOf("") }
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var selectedSong by remember { mutableStateOf("Nenhuma música selecionada") }
@@ -621,7 +626,7 @@ fun PgMusicApp() {
                         }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
-                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining, appTheme, appAccent, compactMiniPlayer, { theme, accent ->
+                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining, appTheme, appAccent, compactMiniPlayer, startScreen, { theme, accent ->
                         appTheme = theme
                         appAccent = accent
                         context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).edit()
@@ -630,6 +635,10 @@ fun PgMusicApp() {
                         compactMiniPlayer = compact
                         context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
                             .edit().putBoolean("compact_mini_player", compact).apply()
+                    }, { screen ->
+                        startScreen = screen
+                        context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("start_screen", screen).apply()
                     }) { minutes ->
                         sleepTimerMinutes = minutes
                         sleepTimerRemaining = minutes * 60L
@@ -1617,8 +1626,10 @@ private fun SettingsScreen(
     currentTheme: String,
     currentAccent: String,
     compactMiniPlayer: Boolean,
+    startScreen: String,
     onAppearanceChange: (String, String) -> Unit,
     onMiniPlayerCompactChange: (Boolean) -> Unit,
+    onStartScreenChange: (String) -> Unit,
     onTimerChange: (Int) -> Unit
 ) {
     var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
@@ -1643,14 +1654,33 @@ private fun SettingsScreen(
                 }
             }
             Text("Cor de destaque", color = Muted, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("roxo" to "Roxo", "azul" to "Azul", "verde" to "Verde", "rosa" to "Rosa").forEach { (value, label) ->
-                    OutlinedButton(onClick = { onAppearanceChange(currentTheme, value) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 1.dp)) {
-                        Text(label, color = if (currentAccent == value) Purple else Color.White, fontSize = 10.sp)
+            listOf(
+                "roxo" to "Roxo", "azul" to "Azul", "verde" to "Verde", "rosa" to "Rosa",
+                "ciano" to "Ciano", "laranja" to "Laranja", "vermelho" to "Vermelho", "dourado" to "Dourado"
+            ).chunked(4).forEach { colorRow ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colorRow.forEach { (value, label) ->
+                        OutlinedButton(onClick = { onAppearanceChange(currentTheme, value) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 1.dp)) {
+                            Text(label, color = if (currentAccent == value) Purple else Color.White, fontSize = 10.sp)
+                        }
                     }
                 }
             }
             Text("As escolhas ficam salvas neste aparelho.", color = Muted, fontSize = 10.sp)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Tela inicial", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Escolha qual seção abrir quando iniciar o aplicativo.", color = Muted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Início", "Pastas", "Fila").forEach { screen ->
+                    OutlinedButton(onClick = { onStartScreenChange(screen) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp)) {
+                        Text(screen, color = if (startScreen == screen) Purple else Color.White, fontSize = 11.sp)
+                    }
+                }
+            }
         }
     }
     Spacer(Modifier.height(12.dp))
