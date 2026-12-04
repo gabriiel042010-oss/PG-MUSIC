@@ -46,6 +46,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -578,19 +579,23 @@ private fun HomeScreen(
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(18.dp))
-    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF21172F)),shape=RoundedCornerShape(24.dp)) {
+    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF17111F)),shape=RoundedCornerShape(26.dp),border=androidx.compose.foundation.BorderStroke(1.dp, Purple.copy(alpha=0.42f)), elevation=CardDefaults.cardElevation(defaultElevation=12.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
             Spacer(Modifier.height(14.dp))
-            Surface(color=Color(0xFF34214F),shape=RoundedCornerShape(26.dp),modifier=Modifier.size(148.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale }) {
-                Box(contentAlignment=Alignment.Center) {
-                    Icon(Icons.Default.Album,null,tint=Purple,modifier=Modifier.size(94.dp))
-                    Icon(Icons.Default.GraphicEq,null,tint=Color.White.copy(alpha=0.85f),modifier=Modifier.size(42.dp))
+            Surface(color=Color.Transparent,shape=RoundedCornerShape(30.dp),modifier=Modifier.size(158.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale }) {
+                Box(modifier=Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF49216D), Color(0xFF21102F), Color(0xFF101018)))), contentAlignment=Alignment.Center) {
+                    Box(Modifier.size(132.dp).background(Color(0xFFAA72FF).copy(alpha=0.10f), androidx.compose.foundation.shape.CircleShape).then(Modifier))
+                    Icon(Icons.Default.Album,null,tint=Color(0xFFD7B5FF),modifier=Modifier.size(94.dp))
+                    Icon(Icons.Default.GraphicEq,null,tint=Color.White.copy(alpha=0.92f),modifier=Modifier.size(42.dp))
                 }
             }
             Spacer(Modifier.height(16.dp))
             Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1)
             Text(artist,color=Muted,fontSize=12.sp,maxLines=1)
+            Spacer(Modifier.height(10.dp))
+            NeonEqualizer(isPlaying = isPlaying)
+            Spacer(Modifier.height(4.dp))
             Slider(
                 value=if(durationMs>0) shownPosition.coerceIn(0L,durationMs).toFloat() else 0f,
                 onValueChange={seeking=true;seekValue=it},
@@ -615,8 +620,9 @@ private fun HomeScreen(
     Spacer(Modifier.height(16.dp))
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF111019)),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF352847))
+        shape = RoundedCornerShape(22.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF7040A8).copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -687,6 +693,41 @@ private fun HomeScreen(
             Icon(Icons.Default.ChevronRight, null, tint = Muted)
         }
     }
+    }
+}
+
+@Composable
+private fun NeonEqualizer(isPlaying: Boolean) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "neon-equalizer")
+    val heights = listOf(0.35f, 0.72f, 0.48f, 1.0f, 0.62f, 0.86f, 0.42f, 0.68f, 0.32f)
+    Row(
+        modifier = Modifier.height(28.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        heights.forEachIndexed { index, base ->
+            val animated by transition.animateFloat(
+                initialValue = if (isPlaying) 0.18f else base * 0.35f,
+                targetValue = if (isPlaying) base else base * 0.35f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    animation = androidx.compose.animation.core.tween(
+                        durationMillis = if (isPlaying) 260 + index * 65 else 1200,
+                        delayMillis = index * 45
+                    ),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                ),
+                label = "equalizer-bar-$index"
+            )
+            Box(
+                Modifier.padding(horizontal = 2.dp)
+                    .width(5.dp)
+                    .height((5f + animated * 22f).dp)
+                    .background(
+                        Brush.verticalGradient(listOf(Color(0xFFDCC0FF), Color(0xFF8B42D6), Color(0xFF55218A))),
+                        RoundedCornerShape(5.dp)
+                    )
+            )
+        }
     }
 }
 
