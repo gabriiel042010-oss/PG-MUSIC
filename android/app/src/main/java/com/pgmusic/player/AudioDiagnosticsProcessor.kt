@@ -48,17 +48,17 @@ object AudioDiagnosticMetrics {
         }
     }
 
-    fun record(sample: Float) {
-        val magnitude = if (sample.isFinite()) abs(sample).coerceAtMost(4f) else 0f
+    fun recordBuffer(peak: Float, sumSquaresScaled: Long, count: Long, clipped: Long, nearLimit: Long) {
+        val magnitude = if (peak.isFinite()) abs(peak).coerceAtMost(4f) else 0f
         val bits = java.lang.Float.floatToRawIntBits(magnitude).toLong()
         while (true) {
             val old = peakBits.get()
             if (java.lang.Float.intBitsToFloat(old.toInt()) >= magnitude || peakBits.compareAndSet(old, bits)) break
         }
-        squareSum.addAndGet((magnitude * magnitude * 1_000_000.0).toLong())
-        sampleCount.incrementAndGet()
-        if (abs(sample) >= 0.98f) nearLimitCount.incrementAndGet()
-        if (abs(sample) >= 1.0f) clippedCount.incrementAndGet()
+        squareSum.addAndGet(sumSquaresScaled)
+        sampleCount.addAndGet(count)
+        clippedCount.addAndGet(clipped)
+        nearLimitCount.addAndGet(nearLimit)
     }
 
     fun reset() {
@@ -99,31 +99,33 @@ class AudioDiagnosticsProcessor : BaseAudioProcessor() {
         val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
         var leftPeak = 0f
         var rightPeak = 0f
+        var bufferPeak = 0f
+        var sumSquaresScaled = 0L
+        var sampleCount = 0L
+        var clippedCount = 0L
+        var nearLimitCount = 0L
         var sampleIndex = 0
-        fun recordChannelPeak(sample: Float) {
+        fun recordSample(sample: Float) {
             val channel = sampleIndex % channels
             sampleIndex++
-            if (!sample.isFinite()) return
-            val magnitude = abs(sample)
+            val magnitude = if (sample.isFinite()) abs(sample) else 0f
             if (channel == 0 || channel > 1 && channel % 2 == 0) {
                 leftPeak = maxOf(leftPeak, magnitude)
             } else {
                 rightPeak = maxOf(rightPeak, magnitude)
             }
+            bufferPeak = maxOf(bufferPeak, magnitude.coerceAtMost(4f))
+            sumSquaresScaled += (magnitude * magnitude * 1_000_000.0).toLong()
+            sampleCount++
+            if (magnitude >= 0.98f) nearLimitCount++
+            if (magnitude >= 1.0f) clippedCount++
         }
         if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
-            while (view.remaining() >= 4) {
-                val sample = view.float
-                recordChannelPeak(sample)
-                AudioDiagnosticMetrics.record(sample)
-            }
+            while (view.remaining() >= 4) recordSample(view.float)
         } else if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
-            while (view.remaining() >= 2) {
-                val sample = view.short / 32768f
-                recordChannelPeak(sample)
-                AudioDiagnosticMetrics.record(sample)
-            }
+            while (view.remaining() >= 2) recordSample(view.short / 32768f)
         }
+        AudioDiagnosticMetrics.recordBuffer(bufferPeak, sumSquaresScaled, sampleCount, clippedCount, nearLimitCount)
         if (channels == 1) rightPeak = leftPeak
         AudioDiagnosticMetrics.publishLivePeaks(leftPeak, rightPeak)
         val output = replaceOutputBuffer(size)
