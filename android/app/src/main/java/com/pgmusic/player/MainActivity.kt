@@ -739,19 +739,22 @@ private fun HomeScreen(
     val discRotation by discMotion.animateFloat(
         initialValue = 0f,
         targetValue = if (animationActive) 360f else 0f,
-        animationSpec = if (animationActive) androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 9000, easing = androidx.compose.animation.core.LinearEasing),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (animationActive) 9000 else 260,
+                easing = if (animationActive) androidx.compose.animation.core.LinearEasing else androidx.compose.animation.core.FastOutSlowInEasing
+            ),
             repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ) else tween(durationMillis = 260),
+        ),
         label = "rotacao-da-capa"
     )
     val glowPulse by discMotion.animateFloat(
         initialValue = 0.24f,
         targetValue = if (animationActive) 0.92f else 0.30f,
-        animationSpec = if (animationActive) androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 950),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ) else tween(durationMillis = 260),
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(durationMillis = if (animationActive) 950 else 260),
+            repeatMode = if (animationActive) androidx.compose.animation.core.RepeatMode.Reverse else androidx.compose.animation.core.RepeatMode.Restart
+        ),
         label = "brilho-da-capa"
     )
     val playButtonScale by animateFloatAsState(
