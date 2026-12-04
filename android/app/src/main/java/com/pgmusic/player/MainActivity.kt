@@ -238,6 +238,7 @@ fun PgMusicApp() {
     }
     var appTheme by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("app_theme", "amoled") ?: "amoled") }
     var appAccent by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("app_accent", "roxo") ?: "roxo") }
+    var compactMiniPlayer by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getBoolean("compact_mini_player", false)) }
     LaunchedEffect(appTheme, appAccent) { applyAppAppearance(appTheme, appAccent) }
     var tab by remember { mutableStateOf("Início") }
     var searchQuery by remember { mutableStateOf("") }
@@ -478,7 +479,13 @@ fun PgMusicApp() {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
+                                TrackArtwork(
+                                    uri = player?.currentMediaItem?.localConfiguration?.uri?.toString(),
+                                    contentDescription = "Capa da música atual",
+                                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(9.dp))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f).clickable { tab = "Início" }) {
                                     Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
                                     Text(player?.currentMediaItem?.mediaMetadata?.artist?.toString() ?: tracks.getOrNull(currentIndex)?.artist.orEmpty(), color = Muted, fontSize = 11.sp, maxLines = 1)
                                 }
@@ -488,18 +495,27 @@ fun PgMusicApp() {
                                 IconButton(onClick = { tab = "Fila" }) { Icon(Icons.Default.QueueMusic, "Abrir fila", tint = Purple) }
                             }
                             if (durationMs > 0L) {
-                                Slider(
-                                    value = positionMs.coerceIn(0L, durationMs).toFloat(),
-                                    onValueChange = { value -> isSeeking = true; positionMs = value.toLong() },
-                                    onValueChangeFinished = { player?.seekTo(positionMs); isSeeking = false },
-                                    valueRange = 0f..durationMs.toFloat(),
-                                    modifier = Modifier.fillMaxWidth().height(24.dp)
-                                )
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(formatTime(positionMs), color = Muted, fontSize = 10.sp)
-                                    Text(formatTime(durationMs), color = Muted, fontSize = 10.sp)
+                                if (compactMiniPlayer) {
+                                    LinearProgressIndicator(
+                                        progress = { (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = Purple,
+                                        trackColor = Muted.copy(alpha = 0.22f)
+                                    )
+                                } else {
+                                    Slider(
+                                        value = positionMs.coerceIn(0L, durationMs).toFloat(),
+                                        onValueChange = { value -> isSeeking = true; positionMs = value.toLong() },
+                                        onValueChangeFinished = { player?.seekTo(positionMs); isSeeking = false },
+                                        valueRange = 0f..durationMs.toFloat(),
+                                        modifier = Modifier.fillMaxWidth().height(24.dp)
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(formatTime(positionMs), color = Muted, fontSize = 10.sp)
+                                        Text(formatTime(durationMs), color = Muted, fontSize = 10.sp)
+                                    }
                                 }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                if (!compactMiniPlayer) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
                                         Icon(Icons.Default.Shuffle, "Aleatório", tint = if (shuffleEnabled) Purple else Muted)
                                     }
@@ -605,11 +621,15 @@ fun PgMusicApp() {
                         }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
-                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining, appTheme, appAccent, { theme, accent ->
+                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining, appTheme, appAccent, compactMiniPlayer, { theme, accent ->
                         appTheme = theme
                         appAccent = accent
                         context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).edit()
                             .putString("app_theme", theme).putString("app_accent", accent).apply()
+                    }, { compact ->
+                        compactMiniPlayer = compact
+                        context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE)
+                            .edit().putBoolean("compact_mini_player", compact).apply()
                     }) { minutes ->
                         sleepTimerMinutes = minutes
                         sleepTimerRemaining = minutes * 60L
@@ -1596,7 +1616,9 @@ private fun SettingsScreen(
     timerRemaining: Long,
     currentTheme: String,
     currentAccent: String,
+    compactMiniPlayer: Boolean,
     onAppearanceChange: (String, String) -> Unit,
+    onMiniPlayerCompactChange: (Boolean) -> Unit,
     onTimerChange: (Int) -> Unit
 ) {
     var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
@@ -1629,6 +1651,16 @@ private fun SettingsScreen(
                 }
             }
             Text("As escolhas ficam salvas neste aparelho.", color = Muted, fontSize = 10.sp)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Mini player compacto", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Mostra capa, controles e uma barra fina de progresso para ocupar menos espaço.", color = Muted, fontSize = 12.sp)
+            }
+            Switch(checked = compactMiniPlayer, onCheckedChange = onMiniPlayerCompactChange)
         }
     }
     Spacer(Modifier.height(12.dp))
