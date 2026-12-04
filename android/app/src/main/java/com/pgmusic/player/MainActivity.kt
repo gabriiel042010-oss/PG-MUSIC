@@ -424,14 +424,14 @@ fun PgMusicApp() {
                     }
                 }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
-                listOf("Início", "Pastas", "Fila", "Diagnóstico", "Ajustes").forEach { name ->
+                listOf("Início", "Pastas", "Fila", "Áudio", "Ajustes").forEach { name ->
                     val icon = when(name) {
                         "Início" -> Icons.Default.Home
                         "Músicas" -> Icons.Default.LibraryMusic
                         "Pastas" -> Icons.Default.Folder
                         "Playlists" -> Icons.Default.QueueMusic
                         "Fila" -> Icons.Default.PlaylistPlay
-                        "Diagnóstico" -> Icons.Default.GraphicEq
+                        "Áudio" -> Icons.Default.GraphicEq
                         else -> Icons.Default.Settings
                     }
                     NavigationBarItem(selected = tab == name, onClick = { tab = name },
@@ -502,7 +502,7 @@ fun PgMusicApp() {
                         }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
-                    "Diagnóstico" -> AudioDiagnosticScreen(context, isPlaying)
+                    "Áudio" -> AudioDiagnosticScreen(context, isPlaying)
                     else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { minutes ->
                         sleepTimerMinutes = minutes
                         sleepTimerRemaining = minutes * 60L
@@ -1567,7 +1567,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     val nearLimit = snapshot.nearLimitSamples > 0
     val eqRisk = maxBoost >= 9f || boosted >= 3
     Text("ANÁLISE DO SOM", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-    Text("Diagnóstico de áudio", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    Text("Análise de áudio", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text("Monitore o sinal e acompanhe os níveis durante a reprodução.", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(14.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF21172F)), shape = RoundedCornerShape(22.dp)) {
@@ -1580,7 +1580,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
                 Column(Modifier.weight(1f)) {
                     Text("STATUS DO SINAL", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text(
-                        when { clipping -> "Limite PCM ultrapassado"; nearLimit -> "Sinal próximo do limite"; eqRisk -> "Atenção ao equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal em análise"; isPlaying -> "Aguardando sinal"; else -> "Reprodução pausada" },
+                        when { clipping -> "Clipping digital detectado"; nearLimit -> "Sinal perto do limite"; eqRisk -> "Atenção ao equalizador"; isPlaying && snapshot.totalSamples > 0 -> "Sinal em análise"; isPlaying -> "Aguardando sinal"; else -> "Reprodução pausada" },
                         color = if (clipping) Color(0xFFFF7777) else if (eqRisk || nearLimit) Color(0xFFFFB45C) else Color.White,
                         fontWeight = FontWeight.Bold
                     )
@@ -1626,7 +1626,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column { Text("Próximas do limite", color = Muted, fontSize = 11.sp); Text(snapshot.nearLimitSamples.toString(), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-                Column { Text("Acima de 0 dBFS", color = Muted, fontSize = 11.sp); Text(snapshot.clippedSamples.toString(), color = if (clipping) Color(0xFFFF7777) else Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                Column { Text("Clipping (≥ 0 dBFS)", color = Muted, fontSize = 11.sp); Text(snapshot.clippedSamples.toString(), color = if (clipping) Color(0xFFFF7777) else Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
             }
             Spacer(Modifier.height(8.dp))
             Text("Medição digital do sinal PCM; não representa uma medição física do alto-falante.", color = Muted, fontSize = 11.sp)
@@ -1658,10 +1658,10 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { confirmReset = true }) { Text("Zerar relatório", color = Purple) }
         TextButton(onClick = {
-            val report = "PG MUSIC — Relatório de diagnóstico\\nPico recente: %.2f dBFS\\nRMS: %.2f dBFS\\nAmostras próximas do limite: %d\\nAmostras acima de 0 dBFS: %d\\nTotal analisado nesta sessão: %d\\nEqualizador: %s\\n\\nA análise mede PCM no pipeline e não confirma distorção física do alto-falante.".format(
+            val report = "PG MUSIC — Análise de áudio\\nPico recente: %.2f dBFS\\nRMS: %.2f dBFS\\nAmostras próximas do limite: %d\\nAmostras acima de 0 dBFS: %d\\nTotal analisado nesta sessão: %d\\nEqualizador: %s\\n\\nA análise mede PCM no pipeline e não confirma distorção física do alto-falante.".format(
                 peakDb, rmsDb, nearLimitTotal, clippedTotal, analyzedTotal, if (enabled) "ativado" else "desativado"
             )
-            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "PG MUSIC — Diagnóstico de áudio"); putExtra(Intent.EXTRA_TEXT, report) }
+            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "PG MUSIC — Análise de áudio"); putExtra(Intent.EXTRA_TEXT, report) }
             context.startActivity(Intent.createChooser(send, "Compartilhar relatório"))
         }) { Text("Compartilhar relatório", color = Purple) }
     }
