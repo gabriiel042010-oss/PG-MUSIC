@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
@@ -931,7 +932,7 @@ private fun LibraryScreen(
         )
     )
     Spacer(Modifier.height(14.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Músicas", "Artistas", "Álbuns", "Gêneros").forEach { category ->
             FilterChip(
                 selected = libraryCategory == category,
@@ -2120,16 +2121,20 @@ private suspend fun loadAudioTracks(
             ?: throw IllegalStateException("Não foi possível abrir a pasta selecionada.")
         val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
         for (child in root.listFiles()) {
-            if (!child.isFile) continue
-            val name = child.name ?: "Faixa sem título"
-            val extension = name.substringAfterLast('.', "").lowercase()
-            val mime = runCatching { child.type ?: context.contentResolver.getType(child.uri).orEmpty() }.getOrDefault("")
-            if (!mime.startsWith("audio/") && extension !in supportedExtensions) continue
-            val metadata = readAudioMetadata(
-                context, child.uri, name.substringBeforeLast('.').ifBlank { name },
-                "Artista desconhecido", "Álbum desconhecido"
-            )
-            found.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
+            // Ignore an individual document that becomes unavailable or cannot be read;
+            // one damaged file must not prevent the rest of the selected folder loading.
+            runCatching {
+                if (!child.isFile) return@runCatching
+                val name = child.name ?: "Faixa sem título"
+                val extension = name.substringAfterLast('.', "").lowercase()
+                val mime = child.type ?: context.contentResolver.getType(child.uri).orEmpty()
+                if (!mime.startsWith("audio/") && extension !in supportedExtensions) return@runCatching
+                val metadata = readAudioMetadata(
+                    context, child.uri, name.substringBeforeLast('.').ifBlank { name },
+                    "Artista desconhecido", "Álbum desconhecido"
+                )
+                found.add(AudioTrack(child.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
+            }
         }
     }
     found.distinctBy { it.uri }.sortedBy { it.title.lowercase() }
