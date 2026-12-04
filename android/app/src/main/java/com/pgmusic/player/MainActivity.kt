@@ -21,6 +21,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -455,10 +456,12 @@ fun PgMusicApp() {
                 }
                 AnimatedContent(
                     targetState = tab,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(220)) +
-                            slideInHorizontally(animationSpec = tween(220)) { it / 14 }) togetherWith
-                            fadeOut(animationSpec = tween(150))
+                        (fadeIn(animationSpec = tween(320)) +
+                            slideInHorizontally(animationSpec = tween(320)) { it / 5 }) togetherWith
+                            (fadeOut(animationSpec = tween(180)) +
+                                slideOutHorizontally(animationSpec = tween(180)) { -it / 10 })
                     },
                     label = "transicao-de-telas"
                 ) { activeTab ->
@@ -468,7 +471,6 @@ fun PgMusicApp() {
                         artist = player?.currentMediaItem?.mediaMetadata?.artist?.toString()
                             ?: tracks.getOrNull(currentIndex)?.artist
                             ?: "Escolha uma música da biblioteca",
-                        count = tracks.size,
                         isPlaying = isPlaying,
                         positionMs = positionMs,
                         durationMs = durationMs,
@@ -485,7 +487,7 @@ fun PgMusicApp() {
                             systemVolume = target.toFloat()
                             runCatching { audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0) }
                         },
-                        onLibrary = { tab = "Pastas" }
+                        
                     )
                     "Pastas" -> FolderScreen(
                         selectedFolder = selectedFolder,
@@ -504,7 +506,7 @@ fun PgMusicApp() {
                         }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
-                    "Áudio" -> AudioDiagnosticScreen(context, isPlaying)
+                    "Áudio" -> AudioDiagnosticScreen(context, isPlaying, audioLevelLeft, audioLevelRight)
                     else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { minutes ->
                         sleepTimerMinutes = minutes
                         sleepTimerRemaining = minutes * 60L
@@ -548,7 +550,6 @@ private fun LedLevelMeter(channel: String, level: Float) {
 private fun HomeScreen(
     song: String,
     artist: String,
-    count: Int,
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
@@ -561,7 +562,7 @@ private fun HomeScreen(
     audioLevelLeft: Float,
     audioLevelRight: Float,
     onSystemVolumeChange: (Float) -> Unit,
-    onLibrary: () -> Unit
+    audioLevelRight: Float,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -667,34 +668,7 @@ private fun HomeScreen(
             }
         }
     }
-    Spacer(Modifier.height(16.dp))
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text("BIBLIOTECA DO DISPOSITIVO", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = Color(0xFF34214F), shape = RoundedCornerShape(16.dp), modifier = Modifier.size(64.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null, tint = Purple, modifier = Modifier.size(34.dp)) }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("$count músicas encontradas", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("Biblioteca disponível no dispositivo", color = Muted, fontSize = 12.sp, maxLines = 1)
-                }
-            }
-        }
-    }
-    Spacer(Modifier.height(22.dp))
-    Text("SUA BIBLIOTECA", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(10.dp))
-    Card(onClick = onLibrary, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Folder, null, tint = Purple)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { Text("Explorar pastas", color = Color.White, fontWeight = FontWeight.SemiBold); Text("Encontre suas músicas por pasta", color = Muted, fontSize = 12.sp) }
-            Icon(Icons.Default.ChevronRight, null, tint = Muted)
-        }
-    }
+    Spacer(Modifier.height(18.dp))
     }
 }
 
@@ -1536,7 +1510,7 @@ private fun VerticalMasterFader(value: Float, onValueChange: (Float) -> Unit) {
     }
 }
 @Composable
-private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: Boolean) {
+private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: Boolean, audioLevelLeft: Float, audioLevelRight: Float) {
     val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var bands by remember { mutableStateOf((0 until 10).map { prefs.getFloat("band_" + it, 0f) }) }
@@ -1619,6 +1593,33 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
                 Text("Equalizador", color = Muted, fontSize = 12.sp)
                 Text(if (enabled) "ATIVADO" else "DESATIVADO", color = if (enabled) Purple else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101019)), shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Purple.copy(alpha = 0.45f))) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text("VU METER • LED EM TEMPO REAL", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp)
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    LedLevelMeter("L", audioLevelLeft)
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (audioLevelLeft > 0.0001f) "%.1f dBFS".format(20.0 * kotlin.math.log10(audioLevelLeft.toDouble())) else "−60 dBFS", color = Muted, fontSize = 10.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (isPlaying) "SINAL ATIVO" else "PAUSADO", color = if (isPlaying) Color(0xFF71F58B) else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    NeonEqualizer(isPlaying = isPlaying)
+                    Text("ESTÉREO", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    LedLevelMeter("R", audioLevelRight)
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (audioLevelRight > 0.0001f) "%.1f dBFS".format(20.0 * kotlin.math.log10(audioLevelRight.toDouble())) else "−60 dBFS", color = Muted, fontSize = 10.sp)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Os LEDs acompanham o pico real do áudio PCM recebido pelo analisador.", color = Muted, fontSize = 10.sp)
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -1715,6 +1716,7 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
             .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build())
         .build()
 
+    Column(Modifier.fillMaxSize()) {
     Text("Fila de reprodução", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Text("${queue.size} faixa(s) • ${if (currentQueueIndex >= 0) "posição ${currentQueueIndex + 1}" else "nenhuma tocando"}", color = Muted, fontSize = 13.sp)
     Spacer(Modifier.height(10.dp))
@@ -1747,7 +1749,7 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
         }
     }
     Spacer(Modifier.height(6.dp))
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 18.dp)) {
         item { Text("TOCANDO E A SEGUIR", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         if (queue.isEmpty()) {
             item {
@@ -1812,6 +1814,7 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
                 }
             }
         }
+    }
     }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
