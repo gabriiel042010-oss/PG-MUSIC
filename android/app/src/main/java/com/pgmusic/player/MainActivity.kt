@@ -223,7 +223,7 @@ fun PgMusicApp() {
             audioLevelLeft = if (isPlaying) maxOf(leftPeak, audioLevelLeft * 0.78f) else audioLevelLeft * 0.68f
             audioLevelRight = if (isPlaying) maxOf(rightPeak, audioLevelRight * 0.78f) else audioLevelRight * 0.68f
             systemVolume = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
-            delay(80L)
+            delay(if (isPlaying) 80L else 1000L)
         }
     }
     var player by remember { mutableStateOf<MediaController?>(null) }
