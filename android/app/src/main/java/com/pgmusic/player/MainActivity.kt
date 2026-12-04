@@ -33,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -51,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -485,6 +489,8 @@ fun PgMusicApp() {
                 when(activeTab) {
                     "Início" -> HomeScreen(
                         song = selectedSong,
+                        artworkUri = player?.currentMediaItem?.localConfiguration?.uri?.toString()
+                            ?: tracks.getOrNull(currentIndex)?.uri,
                         artist = player?.currentMediaItem?.mediaMetadata?.artist?.toString()
                             ?: tracks.getOrNull(currentIndex)?.artist
                             ?: "Escolha uma música da biblioteca",
@@ -573,9 +579,54 @@ private fun LedLevelMeter(channel: String, level: Float) {
 }
 
 @Composable
+private fun TrackArtwork(
+    uri: String?,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val artwork by produceState<android.graphics.Bitmap?>(initialValue = null, uri) {
+        value = if (uri.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, Uri.parse(uri))
+                val bytes = retriever.embeddedPicture ?: return@withContext null
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 700) sampleSize *= 2
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }
+    Box(
+        modifier = modifier.background(Brush.linearGradient(listOf(Color(0xFF39224F), Color(0xFF17111F)))),
+        contentAlignment = Alignment.Center
+    ) {
+        val bitmap = artwork
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Icon(Icons.Default.Album, contentDescription = "Capa indisponível", tint = Color(0xFFD7B5FF), modifier = Modifier.size(30.dp))
+        }
+    }
+}
+
+@Composable
 private fun HomeScreen(
     song: String,
     artist: String,
+    artworkUri: String?,
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
@@ -632,10 +683,11 @@ private fun HomeScreen(
             Spacer(Modifier.height(14.dp))
             Surface(color=Color.Transparent,shape=RoundedCornerShape(30.dp),modifier=Modifier.size(158.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale; rotationZ = discRotation }) {
                 Box(modifier=Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF7040A8).copy(alpha=glowPulse), Color(0xFF21102F), Color(0xFF101018))), androidx.compose.foundation.shape.CircleShape), contentAlignment=Alignment.Center) {
-                    Box(Modifier.size(132.dp).background(Color(0xFFAA72FF).copy(alpha=0.10f), androidx.compose.foundation.shape.CircleShape))
-                    Box(Modifier.size(112.dp).background(Color.Transparent, androidx.compose.foundation.shape.CircleShape).then(Modifier))
-                    Icon(Icons.Default.Album,null,tint=Color(0xFFD7B5FF),modifier=Modifier.size(94.dp))
-                    Icon(Icons.Default.GraphicEq,null,tint=Color.White.copy(alpha=0.92f),modifier=Modifier.size(42.dp))
+                    TrackArtwork(
+                        uri = artworkUri,
+                        contentDescription = "Capa de $song",
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp))
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -950,7 +1002,8 @@ private fun LibraryScreen(
                             Checkbox(checked = track.uri in selectedUris, onCheckedChange = { checked ->
                                 selectedUris = if (checked) selectedUris + track.uri else selectedUris - track.uri
                             }, colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted))
-                            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                            TrackArtwork(track.uri, "Capa de ${track.title}", Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text((when (libraryCategory) { "Álbuns" -> track.artist; "Gêneros" -> track.artist + " • " + track.album; else -> track.album }) + if (track.durationMs > 0L) " • ${formatTime(track.durationMs)}" else "", color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
@@ -1186,7 +1239,7 @@ private fun FolderScreen(
                                         },
                                         colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted)
                                     )
-                                    Icon(Icons.Default.MusicNote, null, tint = Purple, modifier = Modifier.size(21.dp))
+                                    TrackArtwork(track.uri, "Capa de ${track.title}", Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)))
                                     Column(Modifier.weight(1f).clickable { onSelectTrack(visibleTracks, index) }.padding(start = 9.dp)) {
                                         Text(track.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                                         Text("Artista desconhecido", color = Muted, fontSize = 10.sp, maxLines = 1)
