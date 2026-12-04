@@ -156,13 +156,22 @@ class PlaybackService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    private fun clearInvalidPlaybackState() {
+        queuePrefs.edit()
+            .remove("queue_json")
+            .remove("current_index")
+            .remove("position_ms")
+            .remove("was_playing")
+            .apply()
+    }
+
     private fun restorePlaybackState(player: ExoPlayer) {
         val raw = queuePrefs.getString("queue_json", null) ?: return
         runCatching {
             val array = JSONArray(raw)
             val items = ArrayList<MediaItem>(array.length())
             for (index in 0 until array.length()) {
-                val item = array.getJSONObject(index)
+                val item = array.optJSONObject(index) ?: continue
                 val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: continue
                 val metadata = MediaMetadata.Builder()
                     .setTitle(item.optString("title").ifBlank { "Faixa sem título" })
@@ -171,7 +180,10 @@ class PlaybackService : MediaSessionService() {
                     .build()
                 items.add(MediaItem.Builder().setUri(Uri.parse(uri)).setMediaMetadata(metadata).build())
             }
-            if (items.isEmpty()) return
+            if (items.isEmpty()) {
+                clearInvalidPlaybackState()
+                return
+            }
             val currentIndex = queuePrefs.getInt("current_index", 0).coerceIn(0, items.lastIndex)
             val position = queuePrefs.getLong("position_ms", 0L).coerceAtLeast(0L)
             player.setMediaItems(items, currentIndex, position)
@@ -181,6 +193,8 @@ class PlaybackService : MediaSessionService() {
             player.setPlaybackParameters(PlaybackParameters(queuePrefs.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)))
             player.prepare()
             player.playWhenReady = queuePrefs.getBoolean("was_playing", false)
+        }.onFailure {
+            clearInvalidPlaybackState()
         }
     }
 
