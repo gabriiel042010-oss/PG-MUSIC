@@ -562,8 +562,7 @@ private fun HomeScreen(
     audioLevelLeft: Float,
     audioLevelRight: Float,
     onSystemVolumeChange: (Float) -> Unit,
-    audioLevelRight: Float,
-) {
+ ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(0.dp)
