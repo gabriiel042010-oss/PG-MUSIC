@@ -259,7 +259,7 @@ class PlaybackService : MediaSessionService() {
                 val item = array.optJSONObject(index) ?: continue
                 val uriString = item.optString("uri").takeIf { it.isNotBlank() } ?: continue
                 val parsedUri = Uri.parse(uriString)
-                if (parsedUri.scheme !in setOf("content", "file")) continue
+                if (parsedUri.scheme.isNullOrBlank()) continue
                 val metadata = MediaMetadata.Builder()
                     .setTitle(item.optString("title").ifBlank { "Faixa sem título" })
                     .setArtist(item.optString("artist"))
