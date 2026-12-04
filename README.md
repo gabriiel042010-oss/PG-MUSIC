@@ -27,8 +27,9 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Controle master do volume de mídia do Android na tela inicial.
 - Velocidade de reprodução de 0,75x a 2x.
 - Temporizador de desligamento.
-- Análise de sinal PCM com pico, RMS, clipping e medidores LED estéreo em tempo real.
+- Análise de sinal PCM com pico, RMS, clipping e medidores LED estéreo em tempo real (tela temporariamente fora da navegação).
 - Equalizador visual com animações neon e transições entre telas.
+- Configurações de aparência com temas AMOLED, Escuro e Claro, além de cores de destaque Roxo, Azul, Verde e Rosa.
 - Fila de reprodução com lista em altura total da área disponível.
 
 ### Requisitos
@@ -37,7 +38,7 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Acesso à biblioteca de áudio ou autorização para a pasta escolhida.
 - O equalizador depende dos efeitos de áudio disponíveis no aparelho.
 
-### Revisão técnica v0.6.2
+### Revisão técnica v0.6.3
 
 - A navegação por pastas deixou de consultar os metadados completos de todos os arquivos ao abrir um diretório; usa o nome do arquivo para manter a listagem leve e evitar encerramentos em pastas grandes.
 
@@ -57,4 +58,4 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 
 ## Download do APK Android
 
-O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.6.2`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
+O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.6.3`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
