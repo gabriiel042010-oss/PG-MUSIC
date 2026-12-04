@@ -99,22 +99,56 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun SplashScreen() {
+    var showBrand by remember { mutableStateOf(false) }
+    var showTagline by remember { mutableStateOf(false) }
+    var showCredit by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(180L)
+        showBrand = true
+        delay(260L)
+        showTagline = true
+        delay(380L)
+        showCredit = true
+    }
+    val logoMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "movimento-logo-intro")
+    val logoScale by logoMotion.animateFloat(
+        initialValue = 0.97f,
+        targetValue = 1.035f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(1500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "pulso-logo-intro"
+    )
+    val logoTilt by logoMotion.animateFloat(
+        initialValue = -2f,
+        targetValue = 2f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(2100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "inclinacao-logo-intro"
+    )
     Box(
         modifier = Modifier.fillMaxSize().background(Bg).padding(28.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Surface(
-                modifier = Modifier.size(176.dp),
+                modifier = Modifier.size(176.dp).graphicsLayer {
+                    scaleX = logoScale
+                    scaleY = logoScale
+                    rotationZ = logoTilt
+                },
                 shape = RoundedCornerShape(42.dp),
                 color = Color(0xFF171020),
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF7040A8)),
-                shadowElevation = 18.dp
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, Purple.copy(alpha = 0.9f)),
+                shadowElevation = 18.dp + (logoScale * 5f).dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Box(
                         modifier = Modifier.size(132.dp).background(
-                            Color(0xFF26143D),
+                            Brush.radialGradient(listOf(Color(0xFF59317E), Color(0xFF26143D))),
                             androidx.compose.foundation.shape.CircleShape
                         ),
                         contentAlignment = Alignment.Center
@@ -123,7 +157,7 @@ private fun SplashScreen() {
                             Icons.Default.GraphicEq,
                             contentDescription = "Símbolo PG MUSIC",
                             tint = Color(0xFFD9B8FF),
-                            modifier = Modifier.size(88.dp)
+                            modifier = Modifier.size(88.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }
                         )
                     }
                     Text(
@@ -136,9 +170,19 @@ private fun SplashScreen() {
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Text("PG MUSIC", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showBrand,
+                enter = fadeIn(tween(650)) + androidx.compose.animation.slideInVertically(tween(650)) { it / 2 }
+            ) {
+                Text("PG MUSIC", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            }
             Spacer(Modifier.height(8.dp))
-            Text("Sua música, seu ritmo", color = Purple, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showTagline,
+                enter = fadeIn(tween(700)) + androidx.compose.animation.slideInVertically(tween(700)) { it / 2 }
+            ) {
+                Text("Sua música, seu ritmo", color = Purple, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
             Spacer(Modifier.height(34.dp))
             androidx.compose.material3.LinearProgressIndicator(
                 modifier = Modifier.width(132.dp),
@@ -146,9 +190,15 @@ private fun SplashScreen() {
                 trackColor = Panel
             )
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Criado por", color = Muted, fontSize = 11.sp)
-            Text("@gabriel257_", color = Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showCredit,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+            enter = fadeIn(tween(700)) + androidx.compose.animation.slideInVertically(tween(700)) { it / 2 }
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Criado por", color = Muted, fontSize = 11.sp)
+                Text("@gabriel257_", color = Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
