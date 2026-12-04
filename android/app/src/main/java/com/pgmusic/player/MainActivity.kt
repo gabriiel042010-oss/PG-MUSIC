@@ -523,6 +523,11 @@ fun PgMusicApp() {
 
 @Composable
 private fun LedLevelMeter(channel: String, level: Float) {
+    val smoothLevel by animateFloatAsState(
+        targetValue = level.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 90),
+        label = "led-level-$channel"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(channel, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
@@ -531,14 +536,14 @@ private fun LedLevelMeter(channel: String, level: Float) {
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             for (segment in 11 downTo 0) {
-                val active = segment < (level.coerceIn(0f, 1f) * 12f)
+                val active = segment < (smoothLevel * 12f)
                 val ledColor = when {
                     segment >= 10 -> Color(0xFFFF4D5D)
                     segment >= 8 -> Color(0xFFFFC247)
                     else -> Color(0xFF71F58B)
                 }
                 Box(
-                    Modifier.width(15.dp).height(7.dp)
+                    Modifier.width(18.dp).height(9.dp)
                         .background(if (active) ledColor else Color(0xFF303039), RoundedCornerShape(2.dp))
                 )
             }
@@ -562,7 +567,7 @@ private fun HomeScreen(
     audioLevelLeft: Float,
     audioLevelRight: Float,
     onSystemVolumeChange: (Float) -> Unit,
- ) {
+) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -674,20 +679,22 @@ private fun HomeScreen(
 @Composable
 private fun NeonEqualizer(isPlaying: Boolean) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "neon-equalizer")
-    val heights = listOf(0.35f, 0.72f, 0.48f, 1.0f, 0.62f, 0.86f, 0.42f, 0.68f, 0.32f)
+    val heights = listOf(0.34f, 0.58f, 0.86f, 0.48f, 1.0f, 0.68f, 0.42f, 0.92f, 0.56f, 0.78f, 0.38f, 0.66f, 0.46f)
     Row(
-        modifier = Modifier.height(28.dp).fillMaxWidth(),
+        modifier = Modifier.height(44.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         heights.forEachIndexed { index, base ->
+            val low = if (isPlaying) 0.10f else base * 0.18f
+            val high = if (isPlaying) base else base * 0.18f
             val animated by transition.animateFloat(
-                initialValue = if (isPlaying) 0.18f else base * 0.35f,
-                targetValue = if (isPlaying) base else base * 0.35f,
+                initialValue = low,
+                targetValue = high,
                 animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                    animation = androidx.compose.animation.core.tween(
-                        durationMillis = if (isPlaying) 260 + index * 65 else 1200,
-                        delayMillis = index * 45
+                    animation = tween(
+                        durationMillis = 220 + (index % 5) * 75,
+                        delayMillis = index * 38
                     ),
                     repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
                 ),
@@ -695,10 +702,10 @@ private fun NeonEqualizer(isPlaying: Boolean) {
             )
             Box(
                 Modifier.padding(horizontal = 2.dp)
-                    .width(5.dp)
-                    .height((5f + animated * 22f).dp)
+                    .width(6.dp)
+                    .height((4f + animated * 36f).dp)
                     .background(
-                        Brush.verticalGradient(listOf(Color(0xFFDCC0FF), Color(0xFF8B42D6), Color(0xFF55218A))),
+                        Brush.verticalGradient(listOf(Color(0xFFE9D7FF), Color(0xFFB45CFF), Color(0xFF6A20B5))),
                         RoundedCornerShape(5.dp)
                     )
             )
