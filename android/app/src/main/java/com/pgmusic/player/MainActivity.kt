@@ -1773,20 +1773,29 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
 
-    LaunchedEffect(player) {
-        while (true) {
-            val active = player
-            if (active != null) {
-                queue = (0 until active.mediaItemCount).map { active.getMediaItemAt(it) }
-                currentQueueIndex = active.currentMediaItemIndex
-                shuffleEnabled = active.shuffleModeEnabled
-                repeatMode = active.repeatMode
-            } else {
-                queue = emptyList()
-                currentQueueIndex = -1
-            }
-            delay(500)
+    DisposableEffect(player) {
+        val active = player
+        if (active == null) {
+            queue = emptyList()
+            currentQueueIndex = -1
+            shuffleEnabled = false
+            repeatMode = Player.REPEAT_MODE_OFF
+            return@DisposableEffect onDispose { }
         }
+        fun syncQueue() {
+            queue = (0 until active.mediaItemCount).map { active.getMediaItemAt(it) }
+            currentQueueIndex = active.currentMediaItemIndex
+            shuffleEnabled = active.shuffleModeEnabled
+            repeatMode = active.repeatMode
+        }
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                syncQueue()
+            }
+        }
+        active.addListener(listener)
+        syncQueue()
+        onDispose { active.removeListener(listener) }
     }
 
     fun mediaItem(track: AudioTrack): MediaItem = MediaItem.Builder()
@@ -1885,7 +1894,11 @@ private fun QueueScreen(player: MediaController?, tracks: List<AudioTrack>) {
             }
         }
         items(tracks, key = { "library-${it.uri}" }) { track ->
-            TextButton(onClick = { player?.addMediaItem(mediaItem(track)) }, enabled = player != null) {
+            val alreadyQueued = queue.any { it.localConfiguration?.uri?.toString() == track.uri }
+            TextButton(
+                onClick = { if (!alreadyQueued) player?.addMediaItem(mediaItem(track)) },
+                enabled = player != null && !alreadyQueued
+            ) {
                 Icon(Icons.Default.Add, null, tint = Purple)
                 Column(Modifier.weight(1f)) {
                     Text(track.title, color = Color.White, maxLines = 1)
