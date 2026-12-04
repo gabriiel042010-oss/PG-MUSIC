@@ -97,6 +97,7 @@ class PlaybackService : MediaSessionService() {
         restorePlaybackState(player)
         player.addListener(playbackStateListener)
         mediaSession = MediaSession.Builder(this, player).build()
+        player.currentMediaItem?.let(::loadLockScreenArtwork)
         restoreSleepTimer()
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
         stateHandler.postDelayed(saveStateRunnable, 5000L)
