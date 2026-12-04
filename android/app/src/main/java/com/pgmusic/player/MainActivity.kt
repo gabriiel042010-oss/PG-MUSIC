@@ -33,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -399,7 +400,7 @@ fun PgMusicApp() {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
                                     Text(player?.currentMediaItem?.mediaMetadata?.artist?.toString() ?: tracks.getOrNull(currentIndex)?.artist.orEmpty(), color = Muted, fontSize = 11.sp, maxLines = 1)
                                 }
                                 IconButton(onClick = { player?.seekToPreviousMediaItem(); player?.play() }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
@@ -474,10 +475,10 @@ fun PgMusicApp() {
                     targetState = tab,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(320)) +
-                            slideInHorizontally(animationSpec = tween(320)) { it / 5 }) togetherWith
-                            (fadeOut(animationSpec = tween(180)) +
-                                slideOutHorizontally(animationSpec = tween(180)) { -it / 10 })
+                        (fadeIn(animationSpec = tween(420)) +
+                            slideInHorizontally(animationSpec = tween(420)) { fullWidth -> fullWidth / 3 }) togetherWith
+                            (fadeOut(animationSpec = tween(260)) +
+                                slideOutHorizontally(animationSpec = tween(260)) { fullWidth -> -fullWidth / 6 })
                     },
                     label = "transicao-de-telas"
                 ) { activeTab ->
@@ -603,6 +604,25 @@ private fun HomeScreen(
         ),
         label = "pulso-da-capa"
     )
+    val discMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "disco-em-rotacao")
+    val discRotation by discMotion.animateFloat(
+        initialValue = 0f,
+        targetValue = if (isPlaying) 360f else 0f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "rotacao-da-capa"
+    )
+    val glowPulse by discMotion.animateFloat(
+        initialValue = 0.22f,
+        targetValue = if (isPlaying) 0.72f else 0.30f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(durationMillis = 1500),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "brilho-da-capa"
+    )
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(18.dp))
@@ -610,16 +630,17 @@ private fun HomeScreen(
         Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
             Spacer(Modifier.height(14.dp))
-            Surface(color=Color.Transparent,shape=RoundedCornerShape(30.dp),modifier=Modifier.size(158.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale }) {
-                Box(modifier=Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF49216D), Color(0xFF21102F), Color(0xFF101018)))), contentAlignment=Alignment.Center) {
-                    Box(Modifier.size(132.dp).background(Color(0xFFAA72FF).copy(alpha=0.10f), androidx.compose.foundation.shape.CircleShape).then(Modifier))
+            Surface(color=Color.Transparent,shape=RoundedCornerShape(30.dp),modifier=Modifier.size(158.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale; rotationZ = discRotation }) {
+                Box(modifier=Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF7040A8).copy(alpha=glowPulse), Color(0xFF21102F), Color(0xFF101018))), androidx.compose.foundation.shape.CircleShape), contentAlignment=Alignment.Center) {
+                    Box(Modifier.size(132.dp).background(Color(0xFFAA72FF).copy(alpha=0.10f), androidx.compose.foundation.shape.CircleShape))
+                    Box(Modifier.size(112.dp).background(Color.Transparent, androidx.compose.foundation.shape.CircleShape).then(Modifier))
                     Icon(Icons.Default.Album,null,tint=Color(0xFFD7B5FF),modifier=Modifier.size(94.dp))
                     Icon(Icons.Default.GraphicEq,null,tint=Color.White.copy(alpha=0.92f),modifier=Modifier.size(42.dp))
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1)
-            Text(artist,color=Muted,fontSize=12.sp,maxLines=1)
+            Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
+            Text(artist,color=Muted,fontSize=12.sp,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
             Spacer(Modifier.height(10.dp))
             NeonEqualizer(isPlaying = isPlaying)
             Spacer(Modifier.height(4.dp))
