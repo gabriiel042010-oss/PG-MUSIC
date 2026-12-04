@@ -560,6 +560,10 @@ private fun HomeScreen(
     onSystemVolumeChange: (Float) -> Unit,
     onLibrary: () -> Unit
 ) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
     var seeking by remember { mutableStateOf(false) }
     var seekValue by remember { mutableFloatStateOf(positionMs.toFloat()) }
     val shownPosition = if (seeking) seekValue.toLong() else positionMs
@@ -682,6 +686,7 @@ private fun HomeScreen(
             Column(Modifier.weight(1f)) { Text("Explorar pastas", color = Color.White, fontWeight = FontWeight.SemiBold); Text("Encontre suas músicas por pasta", color = Muted, fontSize = 12.sp) }
             Icon(Icons.Default.ChevronRight, null, tint = Muted)
         }
+    }
     }
 }
 
