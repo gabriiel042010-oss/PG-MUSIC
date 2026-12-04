@@ -114,8 +114,9 @@ class AudioDiagnosticsProcessor : BaseAudioProcessor() {
             } else {
                 rightPeak = maxOf(rightPeak, magnitude)
             }
-            bufferPeak = maxOf(bufferPeak, magnitude.coerceAtMost(4f))
-            sumSquaresScaled += (magnitude * magnitude * 1_000_000.0).toLong()
+            val metricMagnitude = magnitude.coerceAtMost(4f)
+            bufferPeak = maxOf(bufferPeak, metricMagnitude)
+            sumSquaresScaled += (metricMagnitude * metricMagnitude * 1_000_000.0).toLong()
             sampleCount++
             if (magnitude >= 0.98f) nearLimitCount++
             if (magnitude >= 1.0f) clippedCount++
