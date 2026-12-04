@@ -3,8 +3,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '*/5 * * * *'
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,8 +25,8 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         run: gradle -p android assembleDebug
-      - name: Upload PG MUSIC Android v0.6.4 APK
+      - name: Upload PG MUSIC Android v0.6.5 APK
         uses: actions/upload-artifact@v4
         with:
-          name: PG-MUSIC-Android-v0.6.4
+          name: PG-MUSIC-Android-v0.6.5
           path: android/app/build/outputs/apk/debug/app-debug.apk
