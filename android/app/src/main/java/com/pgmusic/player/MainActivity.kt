@@ -720,20 +720,26 @@ private fun HomeScreen(
             Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
             Spacer(Modifier.height(14.dp))
             Box(
-                modifier = Modifier.size(178.dp)
+                modifier = Modifier.size(194.dp)
                     .graphicsLayer { scaleX = 0.96f + glowPulse * 0.10f; scaleY = 0.96f + glowPulse * 0.10f }
                     .background(
                         Brush.radialGradient(
-                            listOf(Purple.copy(alpha = glowPulse), Color(0xFF7040A8).copy(alpha = glowPulse * 0.42f), Color.Transparent)
+                            listOf(Purple.copy(alpha = glowPulse * 0.72f), Color(0xFF7040A8).copy(alpha = glowPulse * 0.30f), Color.Transparent)
                         ),
                         androidx.compose.foundation.shape.CircleShape
                     ),
                 contentAlignment = Alignment.Center
             ) {
+                CircularPlaybackVisualizer(
+                    leftLevel = audioLevelLeft,
+                    rightLevel = audioLevelRight,
+                    isActive = animationActive,
+                    modifier = Modifier.fillMaxSize()
+                )
                 Surface(
                     color = Color.Transparent,
                     shape = RoundedCornerShape(30.dp),
-                    modifier = Modifier.size(158.dp).graphicsLayer {
+                    modifier = Modifier.size(154.dp).graphicsLayer {
                         scaleX = albumScale
                         scaleY = albumScale
                         rotationZ = discRotation
@@ -854,6 +860,55 @@ private fun HomeScreen(
         }
     }
     Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun CircularPlaybackVisualizer(
+    leftLevel: Float,
+    rightLevel: Float,
+    isActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val center = Offset(centerX, centerY)
+        val innerRadius = 79.dp.toPx()
+        val maxLength = 13.dp.toPx()
+        val averageLevel = ((leftLevel.coerceIn(0f, 1f) + rightLevel.coerceIn(0f, 1f)) / 2f)
+        val channelDifference = kotlin.math.abs(leftLevel - rightLevel).coerceIn(0f, 1f)
+        val barCount = 64
+
+        for (index in 0 until barCount) {
+            val angle = (2.0 * Math.PI * index / barCount) - Math.PI / 2.0
+            val wave = (0.5 + 0.5 * kotlin.math.sin(index * 0.72)).toFloat()
+            val channelBias = if (index % 2 == 0) leftLevel else rightLevel
+            val response = if (isActive) {
+                (0.12f + averageLevel * 0.58f + channelBias * 0.42f + wave * channelDifference * 0.28f)
+                    .coerceIn(0.08f, 1f)
+            } else {
+                0.12f + wave * 0.08f
+            }
+            val barLength = (maxLength * response).coerceAtLeast(2.dp.toPx())
+            val startRadius = innerRadius
+            val endRadius = innerRadius + barLength
+            val start = Offset(
+                centerX + kotlin.math.cos(angle).toFloat() * startRadius,
+                centerY + kotlin.math.sin(angle).toFloat() * startRadius
+            )
+            val end = Offset(
+                centerX + kotlin.math.cos(angle).toFloat() * endRadius,
+                centerY + kotlin.math.sin(angle).toFloat() * endRadius
+            )
+            drawLine(
+                color = Purple.copy(alpha = if (isActive) 0.62f + response * 0.38f else 0.34f),
+                start = start,
+                end = end,
+                strokeWidth = if (index % 4 == 0) 3.dp.toPx() else 2.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
     }
 }
 
