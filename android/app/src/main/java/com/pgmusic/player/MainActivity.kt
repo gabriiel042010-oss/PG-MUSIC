@@ -1510,7 +1510,14 @@ private fun EqualizerSettings(context: android.content.Context) {
         "Rock" to listOf(4f,3f,1f,-1f,-2f,1f,3f,4f,4f,3f),
         "Pop" to listOf(-1f,1f,3f,4f,2f,0f,1f,2f,3f,2f),
         "Clássico" to listOf(3f,2f,1f,1f,-1f,-1f,0f,2f,3f,4f),
-        "Jazz" to listOf(3f,2f,1f,2f,-1f,1f,2f,3f,3f,2f)
+        "Jazz" to listOf(3f,2f,1f,2f,-1f,1f,2f,3f,3f,2f),
+        "Eletrônica" to listOf(5f,4f,2f,0f,-2f,1f,3f,4f,4f,3f),
+        "Dance" to listOf(5f,4f,1f,0f,0f,2f,4f,5f,5f,4f),
+        "Acústico" to listOf(2f,3f,2f,1f,0f,1f,2f,3f,2f,1f),
+        "Podcast" to listOf(-4f,-2f,0f,3f,4f,4f,3f,1f,0f,-1f),
+        "Noturno" to listOf(2f,1f,0f,-1f,-2f,-1f,1f,2f,1f,0f),
+        "Bass+" to listOf(7f,6f,4f,2f,0f,0f,0f,0f,-1f,-2f),
+        "Treble+" to listOf(-2f,-1f,0f,0f,0f,1f,3f,5f,6f,6f)
     )
     fun saveBand(index: Int, value: Float) {
         bands[index] = value.coerceIn(-12f, 12f)
@@ -1536,6 +1543,8 @@ private fun EqualizerSettings(context: android.content.Context) {
                     prefs.edit().putBoolean("enabled", it).apply()
                 })
             }
+            val activePreset = presets.firstOrNull { (_, values) -> values.indices.all { kotlin.math.abs(values[it] - bands[it]) < 0.05f } }?.first ?: "Personalizado"
+            Text("Perfil: $activePreset", color = Muted, fontSize = 11.sp)
             Text("PERFIS DE SOM", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             presets.chunked(4).forEach { group ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1569,6 +1578,10 @@ private fun EqualizerSettings(context: android.content.Context) {
                     )
                     Text("%+.0f dB".format(average), color = Purple, fontSize = 10.sp, modifier = Modifier.width(48.dp))
                 }
+            }
+            val strongestBoost = bands.maxOrNull() ?: 0f
+            if (enabled && strongestBoost >= 8f) {
+                Text("Atenção: reforço elevado pode causar distorção. Reduza os ganhos se ouvir estalos ou som áspero.", color = Color(0xFFFFB45C), fontSize = 11.sp)
             }
             Divider(color = Muted.copy(alpha = 0.25f))
             Text("AJUSTE POR FREQUÊNCIA", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
