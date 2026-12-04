@@ -227,7 +227,7 @@ fun PgMusicApp() {
             audioLevelLeft = if (isPlaying) maxOf(leftPeak, audioLevelLeft * 0.78f) else audioLevelLeft * 0.68f
             audioLevelRight = if (isPlaying) maxOf(rightPeak, audioLevelRight * 0.78f) else audioLevelRight * 0.68f
             systemVolume = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
-            delay(if (isPlaying) 80L else 1000L)
+            delay(if (isPlaying) 100L else 1500L)
         }
     }
     var player by remember { mutableStateOf<MediaController?>(null) }
@@ -279,7 +279,7 @@ fun PgMusicApp() {
         while (player != null) {
             if (!isSeeking) positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
             durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
-            delay(500)
+            delay(if (isPlaying) 750L else 1500L)
         }
     }
 
@@ -1676,7 +1676,7 @@ private fun AudioDiagnosticScreen(context: android.content.Context, isPlaying: B
                 nearLimitTotal += snapshot.nearLimitSamples
                 analyzedTotal += snapshot.totalSamples
             }
-            delay(1000)
+            delay(if (isPlaying) 1500L else 3000L)
         }
     }
     val activeBands = if (enabled) bands else List(10) { 0f }
