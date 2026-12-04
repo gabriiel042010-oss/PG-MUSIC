@@ -28,5 +28,5 @@ jobs:
       - name: Upload PG MUSIC Android v0.6.5 APK
         uses: actions/upload-artifact@v4
         with:
-          name: PG-MUSIC-Android-v0.6.5
+          name: PG-MUSIC-Android-v0.6.6
           path: android/app/build/outputs/apk/debug/app-debug.apk
