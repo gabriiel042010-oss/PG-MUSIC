@@ -145,9 +145,18 @@ class PlaybackService : MediaSessionService() {
             val centers = listOf(31,62,125,250,500,1000,2000,4000,8000,16000)
             for (band in 0 until effect.numberOfBands.toInt()) {
                 val hz = effect.getCenterFreq(band.toShort()).toInt().coerceAtLeast(1)
-                val index = centers.indices.minByOrNull { kotlin.math.abs(kotlin.math.ln(hz.toDouble())-kotlin.math.ln(centers[it].toDouble())) } ?: 0
-                val level = (eqPrefs.getFloat("band_"+index,0f)*100f).toInt().coerceIn(range[0].toInt(),range[1].toInt())
-                effect.setBandLevel(band.toShort(),level.toShort())
+                val upperIndex = centers.indexOfFirst { it >= hz }.let { if (it < 0) centers.lastIndex else it }
+                val lowerIndex = (upperIndex - 1).coerceAtLeast(0)
+                val lowerHz = centers[lowerIndex].toDouble()
+                val upperHz = centers[upperIndex].toDouble()
+                val lowerGain = eqPrefs.getFloat("band_" + lowerIndex, 0f)
+                val upperGain = eqPrefs.getFloat("band_" + upperIndex, 0f)
+                val fraction = if (upperIndex == lowerIndex || upperHz == lowerHz) 0.0 else
+                    ((kotlin.math.ln(hz.toDouble()) - kotlin.math.ln(lowerHz)) /
+                        (kotlin.math.ln(upperHz) - kotlin.math.ln(lowerHz))).coerceIn(0.0, 1.0)
+                val interpolatedGain = lowerGain + (upperGain - lowerGain) * fraction.toFloat()
+                val level = (interpolatedGain * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
+                effect.setBandLevel(band.toShort(), level.toShort())
             }
             effect.setEnabled(eqPrefs.getBoolean("enabled",false))
         }
