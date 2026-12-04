@@ -31,6 +31,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -153,6 +155,22 @@ private fun SplashScreen() {
 @Composable
 fun PgMusicApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? ComponentActivity
+    var appInForeground by remember(activity) {
+        mutableStateOf(activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true)
+    }
+    DisposableEffect(activity) {
+        if (activity == null) return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> appInForeground = true
+                Lifecycle.Event.ON_STOP -> appInForeground = false
+                else -> Unit
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
     val savedSleepSeconds = remember(context) {
         val deadline = context.getSharedPreferences("pg_music_playback", android.content.Context.MODE_PRIVATE)
             .getLong("sleep_deadline_ms", 0L)
@@ -221,8 +239,13 @@ fun PgMusicApp() {
     var systemVolume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
     var audioLevelLeft by remember { mutableFloatStateOf(0f) }
     var audioLevelRight by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPlaying) {
-        while (true) {
+    LaunchedEffect(isPlaying, appInForeground) {
+        if (!appInForeground) {
+            audioLevelLeft = 0f
+            audioLevelRight = 0f
+            return@LaunchedEffect
+        }
+        while (appInForeground) {
             val (leftPeak, rightPeak) = AudioDiagnosticMetrics.takeLivePeaks()
             audioLevelLeft = if (isPlaying) maxOf(leftPeak, audioLevelLeft * 0.78f) else audioLevelLeft * 0.68f
             audioLevelRight = if (isPlaying) maxOf(rightPeak, audioLevelRight * 0.78f) else audioLevelRight * 0.68f
@@ -275,8 +298,9 @@ fun PgMusicApp() {
         }
         onDispose { activePlayer.removeListener(listener) }
     }
-    LaunchedEffect(player, isPlaying, currentIndex, isSeeking) {
-        while (player != null) {
+    LaunchedEffect(player, isPlaying, currentIndex, isSeeking, appInForeground) {
+        if (!appInForeground) return@LaunchedEffect
+        while (player != null && appInForeground) {
             if (!isSeeking) positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
             durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
             delay(if (isPlaying) 750L else 1500L)
@@ -495,6 +519,7 @@ fun PgMusicApp() {
                             ?: tracks.getOrNull(currentIndex)?.artist
                             ?: "Escolha uma música da biblioteca",
                         isPlaying = isPlaying,
+                        isAppForeground = appInForeground,
                         positionMs = positionMs,
                         durationMs = durationMs,
                         onPlayPause = { if (isPlaying) player?.pause() else player?.play() },
@@ -628,6 +653,7 @@ private fun HomeScreen(
     artist: String,
     artworkUri: String?,
     isPlaying: Boolean,
+    isAppForeground: Boolean,
     positionMs: Long,
     durationMs: Long,
     onPlayPause: () -> Unit,
@@ -655,25 +681,35 @@ private fun HomeScreen(
         ),
         label = "pulso-da-capa"
     )
-    val discMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "disco-em-rotacao")
-    val discRotation by discMotion.animateFloat(
-        initialValue = 0f,
-        targetValue = if (isPlaying) 360f else 0f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "rotacao-da-capa"
-    )
-    val glowPulse by discMotion.animateFloat(
-        initialValue = 0.22f,
-        targetValue = if (isPlaying) 0.72f else 0.30f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(durationMillis = 1500),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-        ),
-        label = "brilho-da-capa"
-    )
+    val animationActive = isPlaying && isAppForeground
+    val discRotation: Float
+    val glowPulse: Float
+    if (animationActive) {
+        val discMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "disco-em-rotacao")
+        val rotation by discMotion.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+            ),
+            label = "rotacao-da-capa"
+        )
+        val glow by discMotion.animateFloat(
+            initialValue = 0.22f,
+            targetValue = 0.72f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = tween(durationMillis = 1500),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+            ),
+            label = "brilho-da-capa"
+        )
+        discRotation = rotation
+        glowPulse = glow
+    } else {
+        discRotation = 0f
+        glowPulse = 0.30f
+    }
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(18.dp))
@@ -694,7 +730,7 @@ private fun HomeScreen(
             Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
             Text(artist,color=Muted,fontSize=12.sp,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
             Spacer(Modifier.height(10.dp))
-            NeonEqualizer(isPlaying = isPlaying)
+            NeonEqualizer(isPlaying = animationActive)
             Spacer(Modifier.height(4.dp))
             Slider(
                 value=if(durationMs>0) shownPosition.coerceIn(0L,durationMs).toFloat() else 0f,
@@ -771,37 +807,55 @@ private fun HomeScreen(
 
 @Composable
 private fun NeonEqualizer(isPlaying: Boolean) {
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "neon-equalizer")
     val heights = listOf(0.34f, 0.58f, 0.86f, 0.48f, 1.0f, 0.68f, 0.42f, 0.92f, 0.56f, 0.78f, 0.38f, 0.66f, 0.46f)
-    Row(
-        modifier = Modifier.height(44.dp).fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        heights.forEachIndexed { index, base ->
-            val low = if (isPlaying) 0.10f else base * 0.18f
-            val high = if (isPlaying) base else base * 0.18f
-            val animated by transition.animateFloat(
-                initialValue = low,
-                targetValue = high,
-                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                    animation = tween(
-                        durationMillis = 220 + (index % 5) * 75,
-                        delayMillis = index * 38
+    if (isPlaying) {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "neon-equalizer")
+        Row(
+            modifier = Modifier.height(44.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            heights.forEachIndexed { index, base ->
+                val animated by transition.animateFloat(
+                    initialValue = 0.10f,
+                    targetValue = base,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        animation = tween(
+                            durationMillis = 220 + (index % 5) * 75,
+                            delayMillis = index * 38
+                        ),
+                        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
                     ),
-                    repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-                ),
-                label = "equalizer-bar-$index"
-            )
-            Box(
-                Modifier.padding(horizontal = 2.dp)
-                    .width(6.dp)
-                    .height((4f + animated * 36f).dp)
-                    .background(
-                        Brush.verticalGradient(listOf(Color(0xFFE9D7FF), Color(0xFFB45CFF), Color(0xFF6A20B5))),
-                        RoundedCornerShape(5.dp)
-                    )
-            )
+                    label = "equalizer-bar-$index"
+                )
+                Box(
+                    Modifier.padding(horizontal = 2.dp)
+                        .width(6.dp)
+                        .height((4f + animated * 36f).dp)
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFFE9D7FF), Color(0xFFB45CFF), Color(0xFF6A20B5))),
+                            RoundedCornerShape(5.dp)
+                        )
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.height(44.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            heights.forEach { base ->
+                Box(
+                    Modifier.padding(horizontal = 2.dp)
+                        .width(6.dp)
+                        .height((4f + base * 0.18f * 36f).dp)
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFFE9D7FF), Color(0xFFB45CFF), Color(0xFF6A20B5))),
+                            RoundedCornerShape(5.dp)
+                        )
+                )
+            }
         }
     }
 }
