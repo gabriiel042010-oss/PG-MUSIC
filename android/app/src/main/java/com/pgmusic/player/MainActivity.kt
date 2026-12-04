@@ -683,34 +683,35 @@ private fun HomeScreen(
         label = "pulso-da-capa"
     )
     val animationActive = isPlaying && isAppForeground
-    val discRotation: Float
-    val glowPulse: Float
-    if (animationActive) {
-        val discMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "disco-em-rotacao")
-        val rotation by discMotion.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = tween(durationMillis = 12000, easing = androidx.compose.animation.core.LinearEasing),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-            ),
-            label = "rotacao-da-capa"
-        )
-        val glow by discMotion.animateFloat(
-            initialValue = 0.22f,
-            targetValue = 0.72f,
-            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                animation = tween(durationMillis = 1500),
-                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
-            ),
-            label = "brilho-da-capa"
-        )
-        discRotation = rotation
-        glowPulse = glow
-    } else {
-        discRotation = 0f
-        glowPulse = 0.30f
-    }
+    // Keep animation state stable across play/pause changes. Infinite transitions
+    // are configured to settle when playback stops or the app goes to background.
+    val discMotion = androidx.compose.animation.core.rememberInfiniteTransition(label = "disco-em-rotacao")
+    val discRotation by discMotion.animateFloat(
+        initialValue = 0f,
+        targetValue = if (animationActive) 360f else 0f,
+        animationSpec = if (animationActive) androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ) else tween(durationMillis = 260),
+        label = "rotacao-da-capa"
+    )
+    val glowPulse by discMotion.animateFloat(
+        initialValue = 0.24f,
+        targetValue = if (animationActive) 0.92f else 0.30f,
+        animationSpec = if (animationActive) androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(durationMillis = 950),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ) else tween(durationMillis = 260),
+        label = "brilho-da-capa"
+    )
+    val playButtonScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.08f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+        ),
+        label = "pulso-botao-play"
+    )
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
     Spacer(Modifier.height(18.dp))
@@ -718,8 +719,26 @@ private fun HomeScreen(
         Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
             Spacer(Modifier.height(14.dp))
-            Surface(color=Color.Transparent,shape=RoundedCornerShape(30.dp),modifier=Modifier.size(158.dp).graphicsLayer { scaleX = albumScale; scaleY = albumScale; rotationZ = discRotation }) {
-                Box(modifier=Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF7040A8).copy(alpha=glowPulse), Color(0xFF21102F), Color(0xFF101018))), androidx.compose.foundation.shape.CircleShape), contentAlignment=Alignment.Center) {
+            Box(
+                modifier = Modifier.size(178.dp)
+                    .graphicsLayer { scaleX = 0.96f + glowPulse * 0.10f; scaleY = 0.96f + glowPulse * 0.10f }
+                    .background(
+                        Brush.radialGradient(
+                            listOf(Purple.copy(alpha = glowPulse), Color(0xFF7040A8).copy(alpha = glowPulse * 0.42f), Color.Transparent)
+                        ),
+                        androidx.compose.foundation.shape.CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(30.dp),
+                    modifier = Modifier.size(158.dp).graphicsLayer {
+                        scaleX = albumScale
+                        scaleY = albumScale
+                        rotationZ = discRotation
+                    }
+                ) {
                     TrackArtwork(
                         uri = artworkUri,
                         contentDescription = "Capa de $song",
@@ -728,8 +747,23 @@ private fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(song,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
-            Text(artist,color=Muted,fontSize=12.sp,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
+            AnimatedContent(
+                targetState = song,
+                transitionSpec = {
+                    (fadeIn(tween(240)) + androidx.compose.animation.scaleIn(initialScale = 0.94f, animationSpec = tween(240))) togetherWith
+                        fadeOut(tween(160))
+                },
+                label = "animacao-titulo-faixa"
+            ) { displayedSong ->
+                Text(displayedSong,color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
+            }
+            AnimatedContent(
+                targetState = artist,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                label = "animacao-artista-faixa"
+            ) { displayedArtist ->
+                Text(displayedArtist,color=Muted,fontSize=12.sp,maxLines=1,modifier=Modifier.fillMaxWidth().basicMarquee(iterations=Int.MAX_VALUE))
+            }
             Spacer(Modifier.height(10.dp))
             NeonEqualizer(isPlaying = animationActive)
             Spacer(Modifier.height(4.dp))
@@ -747,8 +781,25 @@ private fun HomeScreen(
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
                 IconButton(onClick=onPrevious) { Icon(Icons.Default.SkipPrevious,null,tint=Color.White,modifier=Modifier.size(34.dp)) }
-                FilledIconButton(onClick=onPlayPause,modifier=Modifier.size(62.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=Purple,contentColor=Bg)) {
-                    Icon(if(isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,null,modifier=Modifier.size(36.dp))
+                FilledIconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier.size(62.dp).graphicsLayer {
+                        scaleX = playButtonScale
+                        scaleY = playButtonScale
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Bg)
+                ) {
+                    AnimatedContent(
+                        targetState = isPlaying,
+                        transitionSpec = { fadeIn(tween(150)) + androidx.compose.animation.scaleIn(initialScale = 0.72f, animationSpec = tween(150)) togetherWith fadeOut(tween(100)) },
+                        label = "animacao-icone-play"
+                    ) { playing ->
+                        Icon(
+                            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (playing) "Pausar" else "Reproduzir",
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
                 }
                 IconButton(onClick=onNext) { Icon(Icons.Default.SkipNext,null,tint=Color.White,modifier=Modifier.size(34.dp)) }
             }
