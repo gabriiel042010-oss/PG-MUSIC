@@ -497,7 +497,7 @@ fun PgMusicApp() {
                             if (durationMs > 0L) {
                                 if (compactMiniPlayer) {
                                     LinearProgressIndicator(
-                                        progress = { (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) },
+                                        progress = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
                                         modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(4.dp)),
                                         color = Purple,
                                         trackColor = Muted.copy(alpha = 0.22f)
