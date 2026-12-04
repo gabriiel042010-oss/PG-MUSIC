@@ -61,10 +61,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val Bg = Color(0xFF09090D)
-private val Panel = Color(0xFF171720)
-private val Purple = Color(0xFFAA72FF)
-private val Muted = Color(0xFFAAA5B8)
+private var Bg by mutableStateOf(Color(0xFF09090D))
+private var Panel by mutableStateOf(Color(0xFF171720))
+private var Purple by mutableStateOf(Color(0xFFAA72FF))
+private var Muted by mutableStateOf(Color(0xFFAAA5B8))
+
+private fun applyAppAppearance(theme: String, accent: String) {
+    when (theme) {
+        "claro" -> { Bg = Color(0xFFF4F1F8); Panel = Color(0xFFFFFFFF); Muted = Color(0xFF6F6878) }
+        "escuro" -> { Bg = Color(0xFF121019); Panel = Color(0xFF211B2B); Muted = Color(0xFFB8AEC6) }
+        else -> { Bg = Color(0xFF09090D); Panel = Color(0xFF171720); Muted = Color(0xFFAAA5B8) }
+    }
+    Purple = when (accent) {
+        "azul" -> Color(0xFF64B5F6)
+        "verde" -> Color(0xFF66D6A5)
+        "rosa" -> Color(0xFFFF79B8)
+        else -> Color(0xFFAA72FF)
+    }
+}
 
 data class AudioTrack(val uri: String, val title: String, val artist: String, val album: String, val genre: String = "Gênero desconhecido", val durationMs: Long = 0L)
 
@@ -148,6 +162,9 @@ fun PgMusicApp() {
         SplashScreen()
         return
     }
+    var appTheme by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("app_theme", "amoled") ?: "amoled") }
+    var appAccent by remember(context) { mutableStateOf(context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).getString("app_accent", "roxo") ?: "roxo") }
+    LaunchedEffect(appTheme, appAccent) { applyAppAppearance(appTheme, appAccent) }
     var tab by remember { mutableStateOf("Início") }
     var searchQuery by remember { mutableStateOf("") }
     var tracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
@@ -374,7 +391,7 @@ fun PgMusicApp() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Purple, background = Bg, surface = Panel)) {
+    MaterialTheme(colorScheme = if (appTheme == "claro") lightColorScheme(primary = Purple, background = Bg, surface = Panel) else darkColorScheme(primary = Purple, background = Bg, surface = Panel)) {
         Scaffold(containerColor = Bg, bottomBar = {
             Column {
                 if (player?.currentMediaItem != null) {
@@ -427,14 +444,13 @@ fun PgMusicApp() {
                     }
                 }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
-                listOf("Início", "Pastas", "Fila", "Áudio", "Ajustes").forEach { name ->
+                listOf("Início", "Pastas", "Fila", "Ajustes").forEach { name ->
                     val icon = when(name) {
                         "Início" -> Icons.Default.Home
                         "Músicas" -> Icons.Default.LibraryMusic
                         "Pastas" -> Icons.Default.Folder
                         "Playlists" -> Icons.Default.QueueMusic
                         "Fila" -> Icons.Default.PlaylistPlay
-                        "Áudio" -> Icons.Default.GraphicEq
                         else -> Icons.Default.Settings
                     }
                     NavigationBarItem(selected = tab == name, onClick = { tab = name },
@@ -506,8 +522,12 @@ fun PgMusicApp() {
                         }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
-                    "Áudio" -> AudioDiagnosticScreen(context, isPlaying, audioLevelLeft, audioLevelRight)
-                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining) { minutes ->
+                    else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining, appTheme, appAccent, { theme, accent ->
+                        appTheme = theme
+                        appAccent = accent
+                        context.getSharedPreferences("pg_music_settings", android.content.Context.MODE_PRIVATE).edit()
+                            .putString("app_theme", theme).putString("app_accent", accent).apply()
+                    }) { minutes ->
                         sleepTimerMinutes = minutes
                         sleepTimerRemaining = minutes * 60L
                         context.startService(Intent(context, PlaybackService::class.java)
@@ -1286,12 +1306,44 @@ private fun SettingsScreen(
     player: MediaController?,
     timerMinutes: Int,
     timerRemaining: Long,
+    currentTheme: String,
+    currentAccent: String,
+    onAppearanceChange: (String, String) -> Unit,
     onTimerChange: (Int) -> Unit
 ) {
     var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
      var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){notifications=it}
-    Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold); Spacer(Modifier.height(12.dp))
+    Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+    Text("Personalize o visual e o comportamento do PG MUSIC.", color=Muted, fontSize=12.sp)
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Palette, null, tint = Purple)
+                Spacer(Modifier.width(8.dp))
+                Text("Aparência", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            Text("Tema do aplicativo", color = Muted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("amoled" to "AMOLED", "escuro" to "Escuro", "claro" to "Claro").forEach { (value, label) ->
+                    OutlinedButton(onClick = { onAppearanceChange(value, currentAccent) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp)) {
+                        Text(label, color = if (currentTheme == value) Purple else Color.White, fontSize = 11.sp)
+                    }
+                }
+            }
+            Text("Cor de destaque", color = Muted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("roxo" to "Roxo", "azul" to "Azul", "verde" to "Verde", "rosa" to "Rosa").forEach { (value, label) ->
+                    OutlinedButton(onClick = { onAppearanceChange(currentTheme, value) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 1.dp)) {
+                        Text(label, color = if (currentAccent == value) Purple else Color.White, fontSize = 10.sp)
+                    }
+                }
+            }
+            Text("As escolhas ficam salvas neste aparelho.", color = Muted, fontSize = 10.sp)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("Temporizador de desligamento",color=Color.White,fontWeight=FontWeight.SemiBold)
@@ -1346,7 +1398,7 @@ private fun SettingsScreen(
             Divider(color = Muted.copy(alpha = 0.2f))
             Text("Criado por", color = Muted, fontSize = 11.sp)
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
-            Text("PG MUSIC • versão 0.5.4", color = Muted, fontSize = 10.sp)
+            Text("PG MUSIC • versão 0.6.3", color = Muted, fontSize = 10.sp)
         }
     }
     if (showTerms) AlertDialog(
