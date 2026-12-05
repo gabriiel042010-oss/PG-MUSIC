@@ -1924,6 +1924,7 @@ private fun EqualizerScreen(context: android.content.Context) {
                 Text("Atenção: reforço elevado pode causar distorção. Reduza os ganhos se ouvir estalos ou som áspero.", color = Color(0xFFFFB45C), fontSize = 11.sp)
             }
             Divider(color = Muted.copy(alpha = 0.25f))
+            // Mixing-console layout: one vertical fader and gain LEDs per frequency band.
             Text("CANAIS • FADERS DE 10 BANDAS", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text("Arraste cada controle para cima ou para baixo. Os LEDs mostram o ganho definido.", color = Muted, fontSize = 10.sp)
             Row(
