@@ -523,7 +523,7 @@ fun PgMusicApp() {
                                                 else -> Player.REPEAT_MODE_OFF
                                             }
                                         }
-                                    }) {
+                                    }, modifier = Modifier.size(40.dp)) {
                                         Icon(
                                             if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                                             "Repetição",
