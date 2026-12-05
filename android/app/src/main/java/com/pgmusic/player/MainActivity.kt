@@ -482,45 +482,36 @@ fun PgMusicApp() {
             Column {
                 if (player?.currentMediaItem != null) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TrackArtwork(
                                     uri = player?.currentMediaItem?.localConfiguration?.uri?.toString(),
                                     contentDescription = "Capa da música atual",
                                     modifier = Modifier.size(46.dp).clip(RoundedCornerShape(9.dp))
                                 )
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(7.dp))
                                 Column(Modifier.weight(1f).clickable { tab = "Início" }) {
                                     Text(selectedSong, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
                                     Text(player?.currentMediaItem?.mediaMetadata?.artist?.toString() ?: tracks.getOrNull(currentIndex)?.artist.orEmpty(), color = Muted, fontSize = 11.sp, maxLines = 1)
                                 }
-                                IconButton(onClick = { player?.seekToPreviousMediaItem(); player?.play() }) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple) }
-                                IconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple) }
-                                IconButton(onClick = { player?.seekToNextMediaItem(); player?.play() }) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple) }
-                                IconButton(onClick = { tab = "Fila" }) { Icon(Icons.Default.QueueMusic, "Abrir fila", tint = Purple) }
+                                IconButton(onClick = { player?.seekToPreviousMediaItem(); player?.play() }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.SkipPrevious, "Anterior", tint = Purple, modifier = Modifier.size(21.dp)) }
+                                IconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }, modifier = Modifier.size(40.dp)) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Reproduzir ou pausar", tint = Purple, modifier = Modifier.size(21.dp)) }
+                                IconButton(onClick = { player?.seekToNextMediaItem(); player?.play() }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.SkipNext, "Próxima", tint = Purple, modifier = Modifier.size(21.dp)) }
+                                IconButton(onClick = { tab = "Fila" }, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.QueueMusic, "Abrir fila", tint = Purple, modifier = Modifier.size(21.dp)) }
                             }
                             if (durationMs > 0L) {
-                                if (compactMiniPlayer) {
-                                    LinearProgressIndicator(
-                                        progress = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
-                                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(4.dp)),
-                                        color = Purple,
-                                        trackColor = Muted.copy(alpha = 0.22f)
-                                    )
-                                } else {
-                                    Slider(
+                                Slider(
                                         value = positionMs.coerceIn(0L, durationMs).toFloat(),
                                         onValueChange = { value -> isSeeking = true; positionMs = value.toLong() },
                                         onValueChangeFinished = { player?.seekTo(positionMs); isSeeking = false },
                                         valueRange = 0f..durationMs.toFloat(),
-                                        modifier = Modifier.fillMaxWidth().height(24.dp)
+                                        modifier = Modifier.fillMaxWidth().height(if (compactMiniPlayer) 18.dp else 24.dp)
                                     )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(formatTime(positionMs), color = Muted, fontSize = 10.sp)
                                         Text(formatTime(durationMs), color = Muted, fontSize = 10.sp)
                                     }
-                                }
-                                if (!compactMiniPlayer) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
                                         Icon(Icons.Default.Shuffle, "Aleatório", tint = if (shuffleEnabled) Purple else Muted)
                                     }
@@ -560,14 +551,14 @@ fun PgMusicApp() {
             }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = RoundedCornerShape(14.dp), color = Purple, modifier = Modifier.size(44.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = Bg, modifier = Modifier.size(28.dp)) }
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = Purple, modifier = Modifier.size(40.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = Bg, modifier = Modifier.size(25.dp)) }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("PG MUSIC", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                        Text("PG MUSIC", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                         Text("Seu som. Do seu jeito.", color = Muted, fontSize = 12.sp)
                     }
                 }
@@ -746,6 +737,11 @@ private fun HomeScreen(
     audioLevelRight: Float,
     onSystemVolumeChange: (Float) -> Unit,
 ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val compactLayout = maxHeight < 660.dp || maxWidth < 360.dp
+    val ringSize = if (compactLayout) 164.dp else 194.dp
+    val artworkSize = if (compactLayout) 130.dp else 154.dp
+    val cardPadding = if (compactLayout) 14.dp else 18.dp
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -795,14 +791,14 @@ private fun HomeScreen(
         label = "pulso-botao-play"
     )
     Text("BEM-VINDO", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-    Text("Sua música,\nsem limites.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
-    Spacer(Modifier.height(18.dp))
+    Text("Sua música,\nsem limites.", color = Color.White, fontSize = if (compactLayout) 26.sp else 30.sp, fontWeight = FontWeight.Bold, lineHeight = if (compactLayout) 31.sp else 36.sp)
+    Spacer(Modifier.height(if (compactLayout) 10.dp else 18.dp))
     Card(colors=CardDefaults.cardColors(containerColor=Color(0xFF17111F)),shape=RoundedCornerShape(26.dp),border=androidx.compose.foundation.BorderStroke(1.dp, Purple.copy(alpha=0.42f)), elevation=CardDefaults.cardElevation(defaultElevation=12.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().padding(cardPadding),horizontalAlignment=Alignment.CenterHorizontally) {
             Text("TOCANDO AGORA",color=Purple,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (compactLayout) 8.dp else 14.dp))
             Box(
-                modifier = Modifier.size(194.dp)
+                modifier = Modifier.size(ringSize)
                     .graphicsLayer { scaleX = 0.96f + glowPulse * 0.10f; scaleY = 0.96f + glowPulse * 0.10f }
                     .background(
                         Brush.radialGradient(
@@ -821,7 +817,7 @@ private fun HomeScreen(
                 Surface(
                     color = Color.Transparent,
                     shape = RoundedCornerShape(30.dp),
-                    modifier = Modifier.size(154.dp).graphicsLayer {
+                    modifier = Modifier.size(artworkSize).graphicsLayer {
                         scaleX = albumScale
                         scaleY = albumScale
                         rotationZ = discRotation
@@ -834,7 +830,7 @@ private fun HomeScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(if (compactLayout) 8.dp else 16.dp))
             AnimatedContent(
                 targetState = song,
                 transitionSpec = {
@@ -893,14 +889,14 @@ private fun HomeScreen(
             }
         }
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(if (compactLayout) 10.dp else 16.dp))
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF111019)),
         shape = RoundedCornerShape(22.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF7040A8).copy(alpha = 0.55f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (compactLayout) 12.dp else 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.GraphicEq, null, tint = Purple, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(9.dp))
@@ -912,7 +908,7 @@ private fun HomeScreen(
             }
             Spacer(Modifier.height(15.dp))
             Row(
-                Modifier.fillMaxWidth().background(Color(0xFF09090D), RoundedCornerShape(12.dp)).padding(vertical = 14.dp, horizontal = 8.dp),
+                Modifier.fillMaxWidth().background(Color(0xFF09090D), RoundedCornerShape(12.dp)).padding(vertical = if (compactLayout) 9.dp else 14.dp, horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -942,6 +938,7 @@ private fun HomeScreen(
         }
     }
     Spacer(Modifier.height(18.dp))
+    }
     }
 }
 
