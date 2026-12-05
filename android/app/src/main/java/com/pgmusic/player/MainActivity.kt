@@ -1632,6 +1632,7 @@ private fun SettingsScreen(
     var playbackSpeed by remember(player) { mutableFloatStateOf(player?.playbackParameters?.speed ?: 1f) }
      var notifications by remember(context){mutableStateOf(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)}
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){notifications=it}
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     Text("Configurações",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold)
     Text("Personalize o visual e o comportamento do PG MUSIC.", color=Muted, fontSize=12.sp)
     Spacer(Modifier.height(12.dp))
@@ -1747,6 +1748,7 @@ private fun SettingsScreen(
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
             Text("PG MUSIC • versão 0.6.3", color = Muted, fontSize = 10.sp)
         }
+    }
     }
     if (showTerms) AlertDialog(
         onDismissRequest = { showTerms = false },
