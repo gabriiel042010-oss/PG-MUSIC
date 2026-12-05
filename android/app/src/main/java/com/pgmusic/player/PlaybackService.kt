@@ -94,6 +94,7 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onCreate() {
         super.onCreate()
+        publishEqualizerStatus(false, 0, "Aguardando a sessão de áudio do player…")
         val diagnosticProcessor = AudioDiagnosticsProcessor()
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
@@ -203,6 +204,7 @@ class PlaybackService : MediaSessionService() {
             return
         }
         runCatching {
+            check(effect.hasControl()) { "Outro efeito de áudio está com o controle do equalizador" }
             val range = effect.bandLevelRange
             val bandCount = effect.numberOfBands.toInt()
             val centers = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
