@@ -482,7 +482,7 @@ fun PgMusicApp() {
             Column {
                 if (player?.currentMediaItem != null) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = if (compactMiniPlayer) 3.dp else 5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TrackArtwork(
                                     uri = player?.currentMediaItem?.localConfiguration?.uri?.toString(),
@@ -505,14 +505,14 @@ fun PgMusicApp() {
                                         onValueChange = { value -> isSeeking = true; positionMs = value.toLong() },
                                         onValueChangeFinished = { player?.seekTo(positionMs); isSeeking = false },
                                         valueRange = 0f..durationMs.toFloat(),
-                                        modifier = Modifier.fillMaxWidth().height(if (compactMiniPlayer) 18.dp else 24.dp)
+                                        modifier = Modifier.fillMaxWidth().height(24.dp)
                                     )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text(formatTime(positionMs), color = Muted, fontSize = 10.sp)
                                         Text(formatTime(durationMs), color = Muted, fontSize = 10.sp)
                                     }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
+                                    IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }, modifier = Modifier.size(40.dp)) {
                                         Icon(Icons.Default.Shuffle, "Aleatório", tint = if (shuffleEnabled) Purple else Muted)
                                     }
                                     IconButton(onClick = {
