@@ -1853,11 +1853,14 @@ private fun EqualizerScreen(context: android.content.Context) {
             presets.chunked(4).forEach { group ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     group.forEach { (name, values) ->
+                        val selected = values.indices.all { kotlin.math.abs(values[it] - bands[it]) < 0.05f }
                         OutlinedButton(
                             onClick = { applyPreset(values) },
                             modifier = Modifier.weight(1f).height(38.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Purple else Muted.copy(alpha = 0.28f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (selected) Purple else Color.White),
                             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)
-                        ) { Text(name, fontSize = 10.sp, maxLines = 1) }
+                        ) { Text(name, fontSize = 10.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
                     }
                     repeat(4 - group.size) { Spacer(Modifier.weight(1f)) }
                 }
