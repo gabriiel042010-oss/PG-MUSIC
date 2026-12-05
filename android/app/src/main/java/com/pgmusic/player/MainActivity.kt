@@ -1823,9 +1823,9 @@ private fun EqualizerScreen(context: android.content.Context) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("EQUALIZADOR", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Text("Seu som, do seu jeito.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
-            Text("Modele graves, médios e agudos com precisão.", color = Muted, fontSize = 12.sp)
+            Text("MESA DE SOM", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text("Seu som sob controle.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+            Text("Faders verticais, LEDs de ganho e ajuste fino por frequência.", color = Muted, fontSize = 12.sp)
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17111F)), shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Purple.copy(alpha = 0.45f))) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1923,33 +1923,59 @@ private fun EqualizerScreen(context: android.content.Context) {
                 Text("Atenção: reforço elevado pode causar distorção. Reduza os ganhos se ouvir estalos ou som áspero.", color = Color(0xFFFFB45C), fontSize = 11.sp)
             }
             Divider(color = Muted.copy(alpha = 0.25f))
-            Text("AJUSTE POR FREQUÊNCIA", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            labels.chunked(2).forEachIndexed { rowIndex, pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEachIndexed { colIndex, label ->
-                        val index = rowIndex * 2 + colIndex
-                        Column(
-                            Modifier.weight(1f).background(Color(0xFF101017), RoundedCornerShape(10.dp)).padding(horizontal = 9.dp, vertical = 7.dp)
+            Text("CANAIS • FADERS DE 10 BANDAS", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("Arraste cada controle para cima ou para baixo. Os LEDs mostram o ganho definido.", color = Muted, fontSize = 10.sp)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                labels.forEachIndexed { index, label ->
+                    val ledCount = (((bands[index] + 12f) / 24f) * 10f).toInt().coerceIn(0, 10)
+                    Column(
+                        Modifier.width(54.dp).background(Color(0xFF100D16), RoundedCornerShape(11.dp))
+                            .border(1.dp, Purple.copy(alpha = 0.22f), RoundedCornerShape(11.dp))
+                            .padding(horizontal = 5.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("%+.1f".format(bands[index]), color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                        Row(
+                            Modifier.height(154.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                Text("%+.1f".format(bands[index]) + " dB", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Column(
+                                Modifier.height(132.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom)
+                            ) {
+                                repeat(10) { led ->
+                                    val active = led < ledCount
+                                    val ledColor = when {
+                                        led >= 8 -> Color(0xFFFF5757)
+                                        led >= 6 -> Color(0xFFFFC247)
+                                        else -> Color(0xFF59F28A)
+                                    }
+                                    Box(
+                                        Modifier.width(5.dp).height(9.dp)
+                                            .background(if (active && enabled) ledColor else ledColor.copy(alpha = 0.13f), RoundedCornerShape(2.dp))
+                                    )
+                                }
                             }
-                            Slider(
-                                value = bands[index],
-                                onValueChange = { saveBand(index, it) },
-                                valueRange = -12f..12f,
-                                enabled = enabled,
-                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                            VerticalMasterFader(
+                                value = (bands[index] + 12f) / 24f,
+                                onValueChange = { saveBand(index, it * 24f - 12f) }
                             )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("−12", color = Muted, fontSize = 8.sp)
-                                Text("0", color = Muted, fontSize = 8.sp)
-                                Text("+12 dB", color = Muted, fontSize = 8.sp)
-                            }
                         }
+                        Text("GAIN", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     }
                 }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("−12 dB", color = Muted, fontSize = 9.sp)
+                Text("0 dB", color = Muted, fontSize = 9.sp)
+                Text("+12 dB", color = Muted, fontSize = 9.sp)
             }
             Text("O ajuste é aplicado ao áudio do PG MUSIC quando o equalizador do Android é compatível. A quantidade de bandas pode variar por aparelho.", color = Muted, fontSize = 10.sp)
             TextButton(onClick = {
