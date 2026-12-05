@@ -1775,7 +1775,21 @@ private fun SettingsScreen(
 @Composable
 private fun EqualizerScreen(context: android.content.Context) {
     val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
+    val statusPrefs = remember(context) { context.getSharedPreferences("pg_music_equalizer_status", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
+    var effectAvailable by remember { mutableStateOf(statusPrefs.getBoolean("available", false)) }
+    var effectBands by remember { mutableIntStateOf(statusPrefs.getInt("bands", 0)) }
+    var effectMessage by remember { mutableStateOf(statusPrefs.getString("message", "Aguardando a sessão de áudio do player…") ?: "Aguardando a sessão de áudio do player…") }
+    DisposableEffect(statusPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, _ ->
+            effectAvailable = shared.getBoolean("available", false)
+            effectBands = shared.getInt("bands", 0)
+            effectMessage = shared.getString("message", "Aguardando a sessão de áudio do player…") ?: "Aguardando a sessão de áudio do player…"
+        }
+        statusPrefs.registerOnSharedPreferenceChangeListener(listener)
+        listener.onSharedPreferenceChanged(statusPrefs, null)
+        onDispose { statusPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val bands = remember { mutableStateListOf<Float>().apply { repeat(10) { add(prefs.getFloat("band_" + it, 0f)) } } }
     val labels = listOf("31 Hz","62 Hz","125 Hz","250 Hz","500 Hz","1 kHz","2 kHz","4 kHz","8 kHz","16 kHz")
     val presets = listOf(
@@ -1820,8 +1834,26 @@ private fun EqualizerScreen(context: android.content.Context) {
                         Text("CURVA DE FREQUÊNCIA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
                         Text("Prévia dos seus ajustes", color = Muted, fontSize = 10.sp)
                     }
-                    Text(if (enabled) "ATIVO" else "DESLIGADO", color = if (enabled) Color(0xFFB9FF8A) else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        when {
+                            !enabled -> "DESLIGADO"
+                            effectAvailable -> "APLICADO"
+                            else -> "AGUARDANDO"
+                        },
+                        color = when {
+                            !enabled -> Muted
+                            effectAvailable -> Color(0xFFB9FF8A)
+                            else -> Color(0xFFFFB45C)
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+                Text(
+                    if (effectAvailable && effectBands > 0) "$effectMessage • $effectBands bandas disponíveis" else effectMessage,
+                    color = if (effectAvailable) Color(0xFFB9FF8A) else Muted,
+                    fontSize = 10.sp
+                )
                 Row(Modifier.fillMaxWidth().height(92.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
                     bands.forEachIndexed { index, gain ->
                         Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
