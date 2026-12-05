@@ -536,13 +536,14 @@ fun PgMusicApp() {
                     }
                 }
             NavigationBar(containerColor = Panel, contentColor = Muted) {
-                listOf("Início", "Pastas", "Fila", "Ajustes").forEach { name ->
+                listOf("Início", "Pastas", "Fila", "Equalizador", "Ajustes").forEach { name ->
                     val icon = when(name) {
                         "Início" -> Icons.Default.Home
                         "Músicas" -> Icons.Default.LibraryMusic
                         "Pastas" -> Icons.Default.Folder
                         "Playlists" -> Icons.Default.QueueMusic
                         "Fila" -> Icons.Default.PlaylistPlay
+                        "Equalizador" -> Icons.Default.GraphicEq
                         else -> Icons.Default.Settings
                     }
                     NavigationBarItem(selected = tab == name, onClick = { tab = name },
@@ -617,6 +618,7 @@ fun PgMusicApp() {
                         }
                     )
                     "Fila" -> QueueScreen(player = player, tracks = tracks)
+                    "Equalizador" -> EqualizerScreen(context)
                     else -> SettingsScreen(context, player, sleepTimerMinutes, sleepTimerRemaining, appTheme, appAccent, compactMiniPlayer, startScreen, { theme, accent ->
                         appTheme = theme
                         appAccent = accent
@@ -1733,8 +1735,7 @@ private fun SettingsScreen(
     Spacer(Modifier.height(12.dp))
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp))
-    EqualizerSettings(context)
-    var showTerms by remember { mutableStateOf(false) }
+     var showTerms by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     Spacer(Modifier.height(12.dp))
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
@@ -1772,7 +1773,7 @@ private fun SettingsScreen(
     )
 }
 @Composable
-private fun EqualizerSettings(context: android.content.Context) {
+private fun EqualizerScreen(context: android.content.Context) {
     val prefs = remember(context) { context.getSharedPreferences("pg_music_equalizer", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     val bands = remember { mutableStateListOf<Float>().apply { repeat(10) { add(prefs.getFloat("band_" + it, 0f)) } } }
@@ -1806,7 +1807,35 @@ private fun EqualizerSettings(context: android.content.Context) {
         edit.apply()
         enabled = true
     }
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("EQUALIZADOR", color = Purple, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Text("Seu som, do seu jeito.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+            Text("Modele graves, médios e agudos com precisão.", color = Muted, fontSize = 12.sp)
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17111F)), shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Purple.copy(alpha = 0.45f))) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("CURVA DE FREQUÊNCIA", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
+                        Text("Prévia dos seus ajustes", color = Muted, fontSize = 10.sp)
+                    }
+                    Text(if (enabled) "ATIVO" else "DESLIGADO", color = if (enabled) Color(0xFFB9FF8A) else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth().height(92.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+                    bands.forEachIndexed { index, gain ->
+                        Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                            Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0D0B12), RoundedCornerShape(5.dp)), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth(0.62f).height(if (enabled) (12f + ((gain + 12f) / 24f) * 58f).dp else 12.dp).background(Brush.verticalGradient(listOf(Color(0xFFB58AFF), Purple, Color(0xFF54268A))), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)))
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Text(listOf("31","62","125","250","500","1k","2k","4k","8k","16k")[index], color = Muted, fontSize = 7.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Purple.copy(alpha = 0.22f))) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1887,7 +1916,7 @@ private fun EqualizerSettings(context: android.content.Context) {
                     }
                 }
             }
-            Text("Os ganhos são aplicados pelo equalizador disponível no aparelho; a quantidade de bandas suportadas pode variar.", color = Muted, fontSize = 10.sp)
+            Text("O ajuste é aplicado ao áudio do PG MUSIC quando o equalizador do Android é compatível. A quantidade de bandas pode variar por aparelho.", color = Muted, fontSize = 10.sp)
             TextButton(onClick = {
                 for (i in 0 until 10) bands[i] = 0f
                 val edit = prefs.edit().putBoolean("enabled", false)
@@ -1895,6 +1924,7 @@ private fun EqualizerSettings(context: android.content.Context) {
                 edit.apply()
                 enabled = false
             }) { Text("Redefinir equalizador", color = Purple) }
+        }
         }
     }
 }
