@@ -1778,7 +1778,7 @@ private fun EqualizerScreen(context: android.content.Context) {
     val statusPrefs = remember(context) { context.getSharedPreferences("pg_music_equalizer_status", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
     var effectAvailable by remember { mutableStateOf(statusPrefs.getBoolean("available", false)) }
-    var effectBands by remember { mutableIntStateOf(statusPrefs.getInt("bands", 0)) }
+    var effectBands by remember { mutableStateOf(statusPrefs.getInt("bands", 0)) }
     var effectMessage by remember { mutableStateOf(statusPrefs.getString("message", "Aguardando a sessão de áudio do player…") ?: "Aguardando a sessão de áudio do player…") }
     DisposableEffect(statusPrefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, _ ->
