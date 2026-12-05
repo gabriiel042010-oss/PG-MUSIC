@@ -82,7 +82,16 @@ class PlaybackService : MediaSessionService() {
     private var equalizer: Equalizer? = null
     private var attachedEqualizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
+    private val eqStatusPrefs by lazy { getSharedPreferences("pg_music_equalizer_status", MODE_PRIVATE) }
     private val eqListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyEqualizerSettings() }
+
+    private fun publishEqualizerStatus(available: Boolean, bandCount: Int, message: String) {
+        eqStatusPrefs.edit()
+            .putBoolean("available", available)
+            .putInt("bands", bandCount)
+            .putString("message", message)
+            .apply()
+    }
     override fun onCreate() {
         super.onCreate()
         val diagnosticProcessor = AudioDiagnosticsProcessor()
@@ -170,16 +179,34 @@ class PlaybackService : MediaSessionService() {
 
     private fun attachEqualizer(sessionId: Int) {
         runCatching { equalizer?.release() }
-        equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()
-        attachedEqualizerSessionId = if (equalizer != null) sessionId else C.AUDIO_SESSION_ID_UNSET
-        applyEqualizerSettings()
+        equalizer = null
+        attachedEqualizerSessionId = C.AUDIO_SESSION_ID_UNSET
+        if (sessionId <= 0) {
+            publishEqualizerStatus(false, 0, "Aguardando a sessão de áudio…")
+            return
+        }
+        runCatching { Equalizer(0, sessionId) }
+            .onSuccess { effect ->
+                equalizer = effect
+                attachedEqualizerSessionId = sessionId
+                applyEqualizerSettings()
+            }
+            .onFailure { error ->
+                publishEqualizerStatus(false, 0, "Equalizador indisponível neste aparelho: ${error.message ?: "falha ao iniciar o efeito"}")
+            }
     }
+
     private fun applyEqualizerSettings() {
-        val effect = equalizer ?: return
+        val effect = equalizer
+        if (effect == null) {
+            publishEqualizerStatus(false, 0, "Aguardando a sessão de áudio do player…")
+            return
+        }
         runCatching {
             val range = effect.bandLevelRange
-            val centers = listOf(31,62,125,250,500,1000,2000,4000,8000,16000)
-            for (band in 0 until effect.numberOfBands.toInt()) {
+            val bandCount = effect.numberOfBands.toInt()
+            val centers = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+            for (band in 0 until bandCount) {
                 val hz = effect.getCenterFreq(band.toShort()).toInt().coerceAtLeast(1)
                 val upperIndex = centers.indexOfFirst { it >= hz }.let { if (it < 0) centers.lastIndex else it }
                 val lowerIndex = (upperIndex - 1).coerceAtLeast(0)
@@ -194,7 +221,10 @@ class PlaybackService : MediaSessionService() {
                 val level = (interpolatedGain * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
                 effect.setBandLevel(band.toShort(), level.toShort())
             }
-            effect.setEnabled(eqPrefs.getBoolean("enabled",false))
+            effect.setEnabled(eqPrefs.getBoolean("enabled", false))
+            publishEqualizerStatus(true, bandCount, if (eqPrefs.getBoolean("enabled", false)) "Equalizador aplicado ao áudio" else "Efeito disponível; equalizador desativado")
+        }.onFailure { error ->
+            publishEqualizerStatus(false, 0, "Não foi possível aplicar os ajustes: ${error.message ?: "erro do efeito de áudio"}")
         }
     }
     private fun scheduleSleepTimer(minutes: Int) {
