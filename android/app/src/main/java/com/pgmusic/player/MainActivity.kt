@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -1933,7 +1934,7 @@ private fun EqualizerScreen(context: android.content.Context) {
                 labels.forEachIndexed { index, label ->
                     val ledCount = (((bands[index] + 12f) / 24f) * 10f).toInt().coerceIn(0, 10)
                     Column(
-                        Modifier.width(54.dp).background(Color(0xFF100D16), RoundedCornerShape(11.dp))
+                        Modifier.width(76.dp).background(Color(0xFF100D16), RoundedCornerShape(11.dp))
                             .border(1.dp, Purple.copy(alpha = 0.22f), RoundedCornerShape(11.dp))
                             .padding(horizontal = 5.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
