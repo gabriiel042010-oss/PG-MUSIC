@@ -309,7 +309,8 @@ class PlaybackService : MediaSessionService() {
                 }
             } ?: return@launch
 
-            if (activeExoPlayer !== currentPlayer) return@launch            val index = currentPlayer.currentMediaItemIndex
+            if (activeExoPlayer !== currentPlayer) return@launch
+            val index = currentPlayer.currentMediaItemIndex
             val current = currentPlayer.currentMediaItem ?: return@launch
             if (index < 0 || current.localConfiguration?.uri != uri) return@launch
             val updatedMetadata = current.mediaMetadata.buildUpon()
