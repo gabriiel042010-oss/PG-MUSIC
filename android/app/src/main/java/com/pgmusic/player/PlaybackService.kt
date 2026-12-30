@@ -19,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
+import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -30,8 +31,21 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 @OptIn(UnstableApi::class)
+private class CrossfadeSessionPlayer(initialPlayer: Player) : ForwardingSimpleBasePlayer(initialPlayer) {
+    fun switchTo(newPlayer: Player) {
+        setPlayer(newPlayer)
+    }
+}
+
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var sessionPlayer: CrossfadeSessionPlayer? = null
+    private var activeExoPlayer: ExoPlayer? = null
+    private var standbyExoPlayer: ExoPlayer? = null
+    private var standbyPreparedForIndex: Int = -1
+    private var crossfadeRunning = false
+    private var crossfadeStartedAtMs = 0L
+    private val crossfadePrefs by lazy { getSharedPreferences("pg_music_crossfade", MODE_PRIVATE) }
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkLoadJob: Job? = null
     private val queuePrefs by lazy { getSharedPreferences("pg_music_playback", MODE_PRIVATE) }
@@ -39,12 +53,12 @@ class PlaybackService : MediaSessionService() {
     private var sleepTimerRunnable: Runnable? = null
     private val saveStateRunnable = object : Runnable {
         override fun run() {
-            val activePlayer = mediaSession?.player as? ExoPlayer
+            val activePlayer = activeExoPlayer
             if (activePlayer != null) {
                 val sessionId = activePlayer.audioSessionId
                 if (sessionId > 0 && sessionId != attachedEqualizerSessionId) attachEqualizer(sessionId)
-                savePlaybackState(activePlayer)
             }
+            mediaSession?.player?.let { savePlaybackState(it) }
             stateHandler.postDelayed(this, if (activePlayer?.isPlaying == true) 5000L else 15000L)
         }
     }
@@ -53,6 +67,7 @@ class PlaybackService : MediaSessionService() {
             mediaSession?.player?.let { savePlaybackState(it) }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (!switchingCrossfadePlayer && crossfadeRunning) cancelCrossfade(clearPrepared = true)
             mediaSession?.player?.let { savePlaybackState(it) }
             mediaItem?.let(::loadLockScreenArtwork)
         }
@@ -70,6 +85,7 @@ class PlaybackService : MediaSessionService() {
             mediaSession?.player?.let { savePlaybackState(it) }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying && crossfadeRunning) cancelCrossfade(clearPrepared = true)
             mediaSession?.player?.let { savePlaybackState(it) }
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -79,6 +95,7 @@ class PlaybackService : MediaSessionService() {
             if (audioSessionId > 0) attachEqualizer(audioSessionId)
         }
     }
+    private var switchingCrossfadePlayer = false
     private var equalizer: Equalizer? = null
     private var attachedEqualizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
@@ -95,6 +112,22 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         publishEqualizerStatus(false, 0, "Aguardando a sessão de áudio do player…")
+        val player = buildCrossfadePlayer()
+        activeExoPlayer = player
+        restorePlaybackState(player)
+        val forwardingPlayer = CrossfadeSessionPlayer(player)
+        sessionPlayer = forwardingPlayer
+        forwardingPlayer.addListener(playbackStateListener)
+        mediaSession = MediaSession.Builder(this, forwardingPlayer).build()
+        player.currentMediaItem?.let(::loadLockScreenArtwork)
+        restoreSleepTimer()
+        eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
+        stateHandler.postDelayed(saveStateRunnable, 5000L)
+        stateHandler.postDelayed(crossfadeMonitorRunnable, 1000L)
+        if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
+    }
+
+    private fun buildCrossfadePlayer(): ExoPlayer {
         val diagnosticProcessor = AudioDiagnosticsProcessor()
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
@@ -103,25 +136,133 @@ class PlaybackService : MediaSessionService() {
                     .setAudioProcessors(arrayOf(diagnosticProcessor))
                     .build()
         }
-        val player = ExoPlayer.Builder(this, renderersFactory).build().apply {
-            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        return ExoPlayer.Builder(this, renderersFactory).build().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true
+            )
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
         }
-        restorePlaybackState(player)
-        player.addListener(playbackStateListener)
-        mediaSession = MediaSession.Builder(this, player).build()
-        player.currentMediaItem?.let(::loadLockScreenArtwork)
-        restoreSleepTimer()
-        eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
-        stateHandler.postDelayed(saveStateRunnable, 5000L)
-        if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
     }
+
+    private val crossfadeMonitorRunnable = object : Runnable {
+        override fun run() {
+            runCrossfadeMonitor()
+            stateHandler.postDelayed(this, 200L)
+        }
+    }
+
+    private val crossfadeFadeRunnable = object : Runnable {
+        override fun run() {
+            if (!crossfadeRunning) return
+            val outgoing = activeExoPlayer
+            val incoming = standbyExoPlayer
+            if (outgoing == null || incoming == null || !outgoing.isPlaying) {
+                cancelCrossfade(clearPrepared = true)
+                return
+            }
+            val durationMs = crossfadePrefs.getInt("duration_ms", 5000).coerceIn(3000, 10000).toLong()
+            val progress = ((android.os.SystemClock.elapsedRealtime() - crossfadeStartedAtMs).toFloat() /
+                durationMs.toFloat()).coerceIn(0f, 1f)
+            val angle = progress * (Math.PI.toFloat() / 2f)
+            outgoing.volume = kotlin.math.cos(angle).coerceIn(0f, 1f)
+            incoming.volume = kotlin.math.sin(angle).coerceIn(0f, 1f)
+            if (progress >= 1f) {
+                finishCrossfade(outgoing, incoming)
+            } else {
+                stateHandler.postDelayed(this, 50L)
+            }
+        }
+    }
+
+    private fun runCrossfadeMonitor() {
+        val outgoing = activeExoPlayer ?: return
+        val enabled = crossfadePrefs.getBoolean("enabled", false)
+        if (!enabled || crossfadeRunning || !outgoing.isPlaying || outgoing.shuffleModeEnabled ||
+            outgoing.repeatMode == Player.REPEAT_MODE_ONE || outgoing.mediaItemCount < 2) {
+            if (!enabled && standbyExoPlayer != null) cancelCrossfade(clearPrepared = true)
+            return
+        }
+        val currentIndex = outgoing.currentMediaItemIndex
+        if (currentIndex !in 0 until outgoing.mediaItemCount) return
+        val nextIndex = when {
+            currentIndex < outgoing.mediaItemCount - 1 -> currentIndex + 1
+            outgoing.repeatMode == Player.REPEAT_MODE_ALL -> 0
+            else -> -1
+        }
+        if (nextIndex < 0 || nextIndex == currentIndex) return
+        val durationMs = crossfadePrefs.getInt("duration_ms", 5000).coerceIn(3000, 10000).toLong()
+        val trackDuration = outgoing.duration
+        if (trackDuration <= 0L || trackDuration == C.TIME_UNSET) return
+        val remainingMs = trackDuration - outgoing.currentPosition
+        if (remainingMs > durationMs + 4000L) return
+
+        if (standbyPreparedForIndex != nextIndex || standbyExoPlayer == null) {
+            prepareStandbyPlayer(outgoing, nextIndex)
+            return
+        }
+        val incoming = standbyExoPlayer ?: return
+        if (remainingMs <= durationMs && incoming.playbackState == Player.STATE_READY) {
+            incoming.volume = 0f
+            incoming.play()
+            crossfadeRunning = true
+            crossfadeStartedAtMs = android.os.SystemClock.elapsedRealtime()
+            stateHandler.removeCallbacks(crossfadeFadeRunnable)
+            stateHandler.post(crossfadeFadeRunnable)
+        }
+    }
+
+    private fun prepareStandbyPlayer(outgoing: ExoPlayer, nextIndex: Int) {
+        cancelCrossfade(clearPrepared = true)
+        val incoming = buildCrossfadePlayer()
+        standbyExoPlayer = incoming
+        standbyPreparedForIndex = nextIndex
+        val items = (0 until outgoing.mediaItemCount).map(outgoing::getMediaItemAt)
+        incoming.setMediaItems(items, nextIndex, 0L)
+        incoming.setPlaybackParameters(outgoing.playbackParameters)
+        incoming.repeatMode = outgoing.repeatMode
+        incoming.shuffleModeEnabled = false
+        incoming.volume = 0f
+        incoming.prepare()
+    }
+
+    private fun finishCrossfade(outgoing: ExoPlayer, incoming: ExoPlayer) {
+        stateHandler.removeCallbacks(crossfadeFadeRunnable)
+        crossfadeRunning = false
+        incoming.volume = 1f
+        outgoing.volume = 1f
+        outgoing.pause()
+        switchingCrossfadePlayer = true
+        activeExoPlayer = incoming
+        standbyExoPlayer = null
+        standbyPreparedForIndex = -1
+        sessionPlayer?.switchTo(incoming)
+        switchingCrossfadePlayer = false
+        if (incoming.audioSessionId > 0) attachEqualizer(incoming.audioSessionId)
+        runCatching { outgoing.release() }
+    }
+
+    private fun cancelCrossfade(clearPrepared: Boolean) {
+        stateHandler.removeCallbacks(crossfadeFadeRunnable)
+        crossfadeRunning = false
+        activeExoPlayer?.volume = 1f
+        standbyExoPlayer?.let { standby ->
+            standby.pause()
+            standby.volume = 0f
+            if (clearPrepared) {
+                runCatching { standby.release() }
+                standbyExoPlayer = null
+                standbyPreparedForIndex = -1
+            }
+        }
+    }
+
     private fun loadLockScreenArtwork(mediaItem: MediaItem) {
         artworkLoadJob?.cancel()
         artworkLoadJob = null
         val uri = mediaItem.localConfiguration?.uri ?: return
-        val currentPlayer = mediaSession?.player as? ExoPlayer ?: return
+        val currentPlayer = activeExoPlayer ?: return
         if (mediaItem.mediaMetadata.artworkData != null) return
 
         artworkLoadJob = artworkScope.launch {
@@ -165,8 +306,7 @@ class PlaybackService : MediaSessionService() {
                 }
             } ?: return@launch
 
-            if (mediaSession?.player !== currentPlayer) return@launch
-            val index = currentPlayer.currentMediaItemIndex
+            if (activeExoPlayer !== currentPlayer) return@launch            val index = currentPlayer.currentMediaItemIndex
             val current = currentPlayer.currentMediaItem ?: return@launch
             if (index < 0 || current.localConfiguration?.uri != uri) return@launch
             val updatedMetadata = current.mediaMetadata.buildUpon()
@@ -362,13 +502,21 @@ class PlaybackService : MediaSessionService() {
         stateHandler.removeCallbacks(saveStateRunnable)
         sleepTimerRunnable?.let(stateHandler::removeCallbacks)
         sleepTimerRunnable = null
+        stateHandler.removeCallbacks(crossfadeMonitorRunnable)
+        cancelCrossfade(clearPrepared = true)
         mediaSession?.player?.let {
             savePlaybackState(it)
             it.removeListener(playbackStateListener)
         }
         eqPrefs.unregisterOnSharedPreferenceChangeListener(eqListener)
         runCatching { equalizer?.release() }; equalizer=null; attachedEqualizerSessionId=C.AUDIO_SESSION_ID_UNSET
-        mediaSession?.run { val p=player; release(); p.release() }; mediaSession=null
+        mediaSession?.release()
+        mediaSession = null
+        sessionPlayer = null
+        activeExoPlayer?.let { runCatching { it.release() } }
+        activeExoPlayer = null
+        standbyExoPlayer?.let { runCatching { it.release() } }
+        standbyExoPlayer = null
         super.onDestroy()
     }
 }
