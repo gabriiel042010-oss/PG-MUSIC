@@ -2436,59 +2436,63 @@ private fun collectFolderAudioTracks(
     root: DocumentFile
 ): List<AudioTrack> {
     val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
-    val found = mutableListOf<AudioTrack>()
-    val visitedDirectories = mutableSetOf<String>()
+    val found = ArrayList<AudioTrack>()
+    val visitedDirectories = HashSet<String>()
     val maxDepth = 16
     val maxTracks = 4000
 
     fun visit(directory: DocumentFile, depth: Int) {
         if (depth > maxDepth || found.size >= maxTracks) return
-        // Some SAF providers report canRead() incorrectly. Let listFiles() be the
-        // real access check and isolate failures to the affected subdirectory.
         if (!visitedDirectories.add(directory.uri.toString())) return
-        val children = directory.listFiles().toList()
 
-        // Depth-first order: files in the current folder, then each child folder
-        // alphabetically. This keeps each artist together before moving to the
-        // next artist, and each style together before moving to the next style.
-        children.asSequence()
-            .filter { it.isFile }
-            .sortedBy { it.name.orEmpty().lowercase() }
-            .forEach { file ->
-                if (found.size >= maxTracks) return@forEach
-                runCatching {
-                    val name = file.name ?: return@runCatching
-                    val extension = name.substringAfterLast('.', "").lowercase()
-                    val mime = file.type ?: context.contentResolver.getType(file.uri).orEmpty()
-                    if (!mime.startsWith("audio/") && extension !in supportedExtensions) return@runCatching
-                    val title = name.substringBeforeLast('.').ifBlank { name }
-                    found.add(
-                        AudioTrack(
-                            file.uri.toString(),
-                            title,
-                            "Artista desconhecido",
-                            "Álbum desconhecido"
-                        )
+        // Read each directory only once and classify its children in one pass.
+        val audioFiles = ArrayList<DocumentFile>()
+        val childDirectories = ArrayList<DocumentFile>()
+        val children = directory.listFiles()
+        for (child in children) {
+            if (found.size + audioFiles.size >= maxTracks) break
+            runCatching {
+                when {
+                    child.isDirectory -> childDirectories.add(child)
+                    child.isFile -> {
+                        val name = child.name ?: return@runCatching
+                        val extension = name.substringAfterLast('.', "").lowercase()
+                        // Known audio extensions avoid an expensive provider MIME lookup.
+                        val isAudio = extension in supportedExtensions ||
+                            (extension.isNotEmpty() && child.type?.startsWith("audio/") == true) ||
+                            (extension.isEmpty() && child.type?.startsWith("audio/") == true)
+                        if (isAudio) audioFiles.add(child)
+                    }
+                }
+            }
+        }
+
+        audioFiles.sortBy { it.name.orEmpty().lowercase() }
+        for (file in audioFiles) {
+            if (found.size >= maxTracks) break
+            runCatching {
+                val name = file.name ?: return@runCatching
+                found.add(
+                    AudioTrack(
+                        file.uri.toString(),
+                        name.substringBeforeLast('.').ifBlank { name },
+                        "Artista desconhecido",
+                        "Álbum desconhecido"
                     )
-                }
+                )
             }
+        }
 
-        children.asSequence()
-            .filter { it.isDirectory }
-            .sortedBy { it.name.orEmpty().lowercase() }
-            .forEach { child ->
-                if (found.size < maxTracks) {
-                    // A single inaccessible artist/style folder must not abort the
-                    // remaining folders in the selected storage tree.
-                    runCatching { visit(child, depth + 1) }
-                }
-            }
+        childDirectories.sortBy { it.name.orEmpty().lowercase() }
+        for (child in childDirectories) {
+            if (found.size >= maxTracks) break
+            runCatching { visit(child, depth + 1) }
+        }
     }
 
-    // Root access errors intentionally propagate so playback does not silently
-    // fall back to only the currently open artist folder.
+    // Root access errors propagate; inaccessible child folders are skipped safely.
     visit(root, 0)
-    return found.distinctBy { it.uri }
+    return found
 }
 
 private suspend fun loadAudioTracks(
