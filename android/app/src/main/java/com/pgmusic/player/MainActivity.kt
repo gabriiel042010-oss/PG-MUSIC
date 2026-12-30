@@ -1285,15 +1285,18 @@ private fun FolderScreen(
         if (isPreparingFolderQueue) return
         folderPlaybackScope.launch {
             isPreparingFolderQueue = true
-            val sequence = runCatching {
-                withContext(Dispatchers.IO) {
-                    rootDirectory?.let { collectFolderAudioTracks(context, it) }.orEmpty()
-                }
-            }.getOrDefault(emptyList())
-            val startIndex = sequence.indexOfFirst { it.uri == track.uri }
-            if (startIndex >= 0) onSelectTrack(sequence, startIndex)
-            else onSelectTrack(fallbackTracks, fallbackIndex)
-            isPreparingFolderQueue = false
+            try {
+                val sequence = runCatching {
+                    withContext(Dispatchers.IO) {
+                        rootDirectory?.let { collectFolderAudioTracks(context, it) }.orEmpty()
+                    }
+                }.getOrDefault(emptyList())
+                val startIndex = sequence.indexOfFirst { it.uri == track.uri }
+                if (startIndex >= 0) onSelectTrack(sequence, startIndex)
+                else onSelectTrack(fallbackTracks, fallbackIndex)
+            } finally {
+                isPreparingFolderQueue = false
+            }
         }
     }
 
