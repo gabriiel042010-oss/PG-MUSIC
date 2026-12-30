@@ -70,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 private var Bg by mutableStateOf(Color(0xFF09090D))
 private var Panel by mutableStateOf(Color(0xFF171720))
@@ -364,7 +365,7 @@ fun PgMusicApp() {
         while (player != null && appInForeground) {
             if (!isSeeking) positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
             durationMs = player?.duration?.takeIf { it > 0L } ?: 0L
-            delay(if (isPlaying) 750L else 1500L)
+            delay(if (isPlaying) 150L else 500L)
         }
     }
 
@@ -1281,15 +1282,16 @@ private fun FolderScreen(
     var folderError by remember { mutableStateOf<String?>(null) }
     var isPreparingFolderQueue by remember { mutableStateOf(false) }
     val folderPlaybackScope = rememberCoroutineScope()
+    var folderPlaybackJob by remember { mutableStateOf<Job?>(null) }
 
     fun playFromFolder(track: AudioTrack) {
-        if (isPreparingFolderQueue) return
-        // Start the tapped file immediately. Folder traversal must never block
-        // the first audible playback.
+        // A new manual selection replaces the previous folder scan immediately.
+        folderPlaybackJob?.cancel()
+        isPreparingFolderQueue = false
         onSelectTrack(listOf(track), 0)
-        folderPlaybackScope.launch {
-            isPreparingFolderQueue = true
-            folderError = null
+        isPreparingFolderQueue = true
+        folderError = null
+        folderPlaybackJob = folderPlaybackScope.launch {
             try {
                 val sequence = withContext(Dispatchers.IO) {
                     val root = rootDirectory
@@ -1303,6 +1305,8 @@ private fun FolderScreen(
                     val remainingTracks = sequence.drop(startIndex + 1)
                     if (remainingTracks.isNotEmpty()) onAddTracksToQueue(remainingTracks)
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // Keep the selected track playing even if another folder cannot be read.
                 folderError = "A música começou, mas houve uma falha ao ler as próximas pastas. Verifique a permissão do armazenamento."
@@ -1525,7 +1529,7 @@ private fun FolderScreen(
                                         Text(track.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                                         Text("Artista desconhecido", color = Muted, fontSize = 10.sp, maxLines = 1)
                                     }
-                                    IconButton(onClick = { playFromFolder(track) }, enabled = !isPreparingFolderQueue) {
+                                    IconButton(onClick = { playFromFolder(track) }) {
                                         Icon(Icons.Default.PlayArrow, "Reproduzir ${track.title}", tint = Purple)
                                     }
                                 }
