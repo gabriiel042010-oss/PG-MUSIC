@@ -19,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -29,6 +30,19 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
+private class CrossfadeCommandPlayer(
+    initialPlayer: Player,
+    private val requestCrossfade: (Int) -> Boolean
+) : ForwardingPlayer(initialPlayer) {
+    override fun seekToNextMediaItem() {
+        if (!requestCrossfade(1)) super.seekToNextMediaItem()
+    }
+
+    override fun seekToPreviousMediaItem() {
+        if (!requestCrossfade(-1)) super.seekToPreviousMediaItem()
+    }
+}
+
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -36,6 +50,7 @@ class PlaybackService : MediaSessionService() {
     private var standbyExoPlayer: ExoPlayer? = null
     private var standbyPreparedForIndex: Int = -1
     private var crossfadeRunning = false
+    private var manualCrossfadeRequested = false
     private var crossfadeStartedAtMs = 0L
     private var crossfadeActiveDurationMs = 5000L
     private val crossfadePrefs by lazy { getSharedPreferences("pg_music_crossfade", MODE_PRIVATE) }
@@ -110,7 +125,7 @@ class PlaybackService : MediaSessionService() {
         activeExoPlayer = player
         restorePlaybackState(player)
         player.addListener(playbackStateListener)
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaSession.Builder(this, createSessionPlayer(player)).build()
         player.currentMediaItem?.let(::loadLockScreenArtwork)
         restoreSleepTimer()
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
@@ -136,6 +151,32 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
         }
+    }
+
+    private fun createSessionPlayer(player: Player): Player =
+        CrossfadeCommandPlayer(player) { direction -> requestManualCrossfade(direction) }
+
+    private fun requestManualCrossfade(direction: Int): Boolean {
+        val outgoing = activeExoPlayer ?: return false
+        if (!crossfadePrefs.getBoolean("enabled", false) || !outgoing.isPlaying ||
+            outgoing.shuffleModeEnabled || outgoing.repeatMode == Player.REPEAT_MODE_ONE ||
+            outgoing.mediaItemCount < 2 || crossfadeRunning) return false
+
+        val currentIndex = outgoing.currentMediaItemIndex
+        val targetIndex = when {
+            direction > 0 && currentIndex < outgoing.mediaItemCount - 1 -> currentIndex + 1
+            direction > 0 && outgoing.repeatMode == Player.REPEAT_MODE_ALL -> 0
+            direction < 0 && currentIndex > 0 -> currentIndex - 1
+            direction < 0 && outgoing.repeatMode == Player.REPEAT_MODE_ALL -> outgoing.mediaItemCount - 1
+            else -> -1
+        }
+        if (targetIndex < 0 || targetIndex == currentIndex) return false
+
+        if (standbyPreparedForIndex != targetIndex || standbyExoPlayer == null) {
+            prepareStandbyPlayer(outgoing, targetIndex)
+        }
+        manualCrossfadeRequested = true
+        return true
     }
 
     private val crossfadeMonitorRunnable = object : Runnable {
@@ -173,6 +214,20 @@ class PlaybackService : MediaSessionService() {
         if (!enabled || crossfadeRunning || !outgoing.isPlaying || outgoing.shuffleModeEnabled ||
             outgoing.repeatMode == Player.REPEAT_MODE_ONE || outgoing.mediaItemCount < 2) {
             if (!enabled && standbyExoPlayer != null) cancelCrossfade(clearPrepared = true)
+            return
+        }
+        if (manualCrossfadeRequested) {
+            val incoming = standbyExoPlayer
+            if (incoming != null && incoming.playbackState == Player.STATE_READY) {
+                manualCrossfadeRequested = false
+                incoming.volume = 0f
+                incoming.play()
+                crossfadeRunning = true
+                crossfadeActiveDurationMs = crossfadePrefs.getInt("duration_ms", 5000).coerceIn(3000, 10000).toLong()
+                crossfadeStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                stateHandler.removeCallbacks(crossfadeFadeRunnable)
+                stateHandler.post(crossfadeFadeRunnable)
+            }
             return
         }
         val currentIndex = outgoing.currentMediaItemIndex
@@ -239,7 +294,7 @@ class PlaybackService : MediaSessionService() {
         standbyPreparedForIndex = -1
         outgoing.removeListener(playbackStateListener)
         incoming.addListener(playbackStateListener)
-        mediaSession?.player = incoming
+        mediaSession?.player = createSessionPlayer(incoming)
         switchingCrossfadePlayer = false
         runCatching { standbyEqualizer?.release() }
         standbyEqualizer = null
@@ -250,6 +305,7 @@ class PlaybackService : MediaSessionService() {
     private fun cancelCrossfade(clearPrepared: Boolean) {
         stateHandler.removeCallbacks(crossfadeFadeRunnable)
         crossfadeRunning = false
+        manualCrossfadeRequested = false
         activeExoPlayer?.volume = 1f
         standbyExoPlayer?.let { standby ->
             standby.pause()
