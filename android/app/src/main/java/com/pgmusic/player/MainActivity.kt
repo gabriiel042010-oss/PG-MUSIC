@@ -2413,11 +2413,17 @@ private fun collectFolderAudioTracks(
                     val extension = name.substringAfterLast('.', "").lowercase()
                     val mime = file.type ?: context.contentResolver.getType(file.uri).orEmpty()
                     if (!mime.startsWith("audio/") && extension !in supportedExtensions) return@runCatching
-                    val metadata = readAudioMetadata(
-                        context, file.uri, name.substringBeforeLast('.').ifBlank { name },
-                        "Artista desconhecido", "Álbum desconhecido"
+                    // Build the folder queue using file names only. Reading embedded
+                    // metadata for every file makes large storage trees extremely slow.
+                    val title = name.substringBeforeLast('.').ifBlank { name }
+                    found.add(
+                        AudioTrack(
+                            file.uri.toString(),
+                            title,
+                            "Artista desconhecido",
+                            "Álbum desconhecido"
+                        )
                     )
-                    found.add(AudioTrack(file.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
                 }
             }
         children.asSequence()
