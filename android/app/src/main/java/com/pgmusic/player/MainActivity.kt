@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private var Bg by mutableStateOf(Color(0xFF09090D))
 private var Panel by mutableStateOf(Color(0xFF171720))
@@ -1277,6 +1278,24 @@ private fun FolderScreen(
     var selectedFolderUris by remember(selectedFolder) { mutableStateOf(emptySet<String>()) }
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
+    var isPreparingFolderQueue by remember { mutableStateOf(false) }
+    val folderPlaybackScope = rememberCoroutineScope()
+
+    fun playFromFolder(track: AudioTrack, fallbackTracks: List<AudioTrack>, fallbackIndex: Int) {
+        if (isPreparingFolderQueue) return
+        folderPlaybackScope.launch {
+            isPreparingFolderQueue = true
+            val sequence = runCatching {
+                withContext(Dispatchers.IO) {
+                    rootDirectory?.let { collectFolderAudioTracks(context, it) }.orEmpty()
+                }
+            }.getOrDefault(emptyList())
+            val startIndex = sequence.indexOfFirst { it.uri == track.uri }
+            if (startIndex >= 0) onSelectTrack(sequence, startIndex)
+            else onSelectTrack(fallbackTracks, fallbackIndex)
+            isPreparingFolderQueue = false
+        }
+    }
 
     LaunchedEffect(currentDirectory?.uri?.toString(), refreshVersion) {
         selectedFolderUris = emptySet()
@@ -1429,6 +1448,10 @@ private fun FolderScreen(
                     Text(if (visibleTracks.isNotEmpty() && selectedFolderUris.containsAll(visibleTracks.map { it.uri })) "Desmarcar tudo" else "Selecionar tudo", color = Purple, fontSize = 11.sp)
                 }
             }
+            if (isPreparingFolderQueue) {
+                Text("Preparando sequência das pastas…", color = Purple, fontSize = 11.sp)
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
+            }
             if (loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
             } else if (folderError != null) {
@@ -1483,11 +1506,11 @@ private fun FolderScreen(
                                         colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted)
                                     )
                                     TrackArtwork(track.uri, "Capa de ${track.title}", Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)))
-                                    Column(Modifier.weight(1f).clickable { onSelectTrack(visibleTracks, index) }.padding(start = 9.dp)) {
+                                    Column(Modifier.weight(1f).clickable { playFromFolder(track, visibleTracks, index) }.padding(start = 9.dp)) {
                                         Text(track.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                                         Text("Artista desconhecido", color = Muted, fontSize = 10.sp, maxLines = 1)
                                     }
-                                    IconButton(onClick = { onSelectTrack(visibleTracks, index) }) {
+                                    IconButton(onClick = { playFromFolder(track, visibleTracks, index) }, enabled = !isPreparingFolderQueue) {
                                         Icon(Icons.Default.PlayArrow, "Reproduzir ${track.title}", tint = Purple)
                                     }
                                 }
@@ -1748,7 +1771,7 @@ private fun SettingsScreen(
             Divider(color = Muted.copy(alpha = 0.2f))
             Text("Criado por", color = Muted, fontSize = 11.sp)
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
-            Text("PG MUSIC • versão 0.6.3", color = Muted, fontSize = 10.sp)
+            Text("PG MUSIC • versão 0.6.8", color = Muted, fontSize = 10.sp)
         }
     }
     }
@@ -2366,6 +2389,43 @@ private fun SimpleScreen(title: String, description: String, icon: androidx.comp
     }
 }
 
+
+private fun collectFolderAudioTracks(
+    context: android.content.Context,
+    root: DocumentFile
+): List<AudioTrack> {
+    val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
+    val found = mutableListOf<AudioTrack>()
+
+    fun visit(directory: DocumentFile, depth: Int) {
+        if (depth > 16 || found.size >= 4000) return
+        val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+        children.asSequence()
+            .filter { it.isFile && it.canRead() }
+            .sortedBy { it.name.orEmpty().lowercase() }
+            .forEach { file ->
+                if (found.size >= 4000) return@forEach
+                runCatching {
+                    val name = file.name ?: return@runCatching
+                    val extension = name.substringAfterLast('.', "").lowercase()
+                    val mime = file.type ?: context.contentResolver.getType(file.uri).orEmpty()
+                    if (!mime.startsWith("audio/") && extension !in supportedExtensions) return@runCatching
+                    val metadata = readAudioMetadata(
+                        context, file.uri, name.substringBeforeLast('.').ifBlank { name },
+                        "Artista desconhecido", "Álbum desconhecido"
+                    )
+                    found.add(AudioTrack(file.uri.toString(), metadata.first, metadata.second, metadata.third, metadata.fourth, metadata.fifth))
+                }
+            }
+        children.asSequence()
+            .filter { it.isDirectory && it.canRead() }
+            .sortedBy { it.name.orEmpty().lowercase() }
+            .forEach { child -> if (found.size < 4000) visit(child, depth + 1) }
+    }
+
+    visit(root, 0)
+    return found.distinctBy { it.uri }
+}
 
 private suspend fun loadAudioTracks(
     context: android.content.Context,
