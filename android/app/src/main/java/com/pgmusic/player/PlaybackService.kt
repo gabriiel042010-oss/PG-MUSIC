@@ -99,10 +99,11 @@ class PlaybackService : MediaSessionService() {
     }
     private var switchingCrossfadePlayer = false
     private var equalizer: Equalizer? = null
+    private var standbyEqualizer: Equalizer? = null
     private var attachedEqualizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private val eqPrefs by lazy { getSharedPreferences("pg_music_equalizer", MODE_PRIVATE) }
     private val eqStatusPrefs by lazy { getSharedPreferences("pg_music_equalizer_status", MODE_PRIVATE) }
-    private val eqListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyEqualizerSettings() }
+    private val eqListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> applyEqualizerSettings(); applyStandbyEqualizerSettings() }
 
     private fun publishEqualizerStatus(available: Boolean, bandCount: Int, message: String) {
         eqStatusPrefs.edit()
@@ -228,7 +229,13 @@ class PlaybackService : MediaSessionService() {
         incoming.repeatMode = outgoing.repeatMode
         incoming.shuffleModeEnabled = false
         incoming.volume = 0f
+        incoming.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                attachStandbyEqualizer(audioSessionId)
+            }
+        })
         incoming.prepare()
+        if (incoming.audioSessionId > 0) attachStandbyEqualizer(incoming.audioSessionId)
     }
 
     private fun finishCrossfade(outgoing: ExoPlayer, incoming: ExoPlayer) {
@@ -243,6 +250,8 @@ class PlaybackService : MediaSessionService() {
         standbyPreparedForIndex = -1
         sessionPlayer?.switchTo(incoming)
         switchingCrossfadePlayer = false
+        runCatching { standbyEqualizer?.release() }
+        standbyEqualizer = null
         if (incoming.audioSessionId > 0) attachEqualizer(incoming.audioSessionId)
         runCatching { outgoing.release() }
     }
@@ -255,6 +264,8 @@ class PlaybackService : MediaSessionService() {
             standby.pause()
             standby.volume = 0f
             if (clearPrepared) {
+                runCatching { standbyEqualizer?.release() }
+                standbyEqualizer = null
                 runCatching { standby.release() }
                 standbyExoPlayer = null
                 standbyPreparedForIndex = -1
@@ -342,6 +353,29 @@ class PlaybackService : MediaSessionService() {
             }
     }
 
+    private fun applyEqualizerCurve(effect: Equalizer) {
+        check(effect.hasControl()) { "Outro efeito de áudio está com o controle do equalizador" }
+        val range = effect.bandLevelRange
+        val bandCount = effect.numberOfBands.toInt()
+        val centers = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+        for (band in 0 until bandCount) {
+            val hz = (effect.getCenterFreq(band.toShort()).toInt() / 1000.0).coerceAtLeast(1.0)
+            val upperIndex = centers.indexOfFirst { it.toDouble() >= hz }.let { if (it < 0) centers.lastIndex else it }
+            val lowerIndex = (upperIndex - 1).coerceAtLeast(0)
+            val lowerHz = centers[lowerIndex].toDouble()
+            val upperHz = centers[upperIndex].toDouble()
+            val lowerGain = eqPrefs.getFloat("band_" + lowerIndex, 0f)
+            val upperGain = eqPrefs.getFloat("band_" + upperIndex, 0f)
+            val fraction = if (upperIndex == lowerIndex || upperHz == lowerHz) 0.0 else
+                ((kotlin.math.ln(hz) - kotlin.math.ln(lowerHz)) /
+                    (kotlin.math.ln(upperHz) - kotlin.math.ln(lowerHz))).coerceIn(0.0, 1.0)
+            val interpolatedGain = lowerGain + (upperGain - lowerGain) * fraction.toFloat()
+            val level = (interpolatedGain * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
+            effect.setBandLevel(band.toShort(), level.toShort())
+        }
+        effect.setEnabled(eqPrefs.getBoolean("enabled", false))
+    }
+
     private fun applyEqualizerSettings() {
         val effect = equalizer
         if (effect == null) {
@@ -349,33 +383,38 @@ class PlaybackService : MediaSessionService() {
             return
         }
         runCatching {
-            check(effect.hasControl()) { "Outro efeito de áudio está com o controle do equalizador" }
-            val range = effect.bandLevelRange
-            val bandCount = effect.numberOfBands.toInt()
-            val centers = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
-            for (band in 0 until bandCount) {
-                // Android Equalizer.getCenterFreq() returns milli-hertz, not hertz.
-                // Convert before mapping the device's bands to the app's 10-band curve.
-                val hz = (effect.getCenterFreq(band.toShort()).toInt() / 1000.0).coerceAtLeast(1.0)
-                val upperIndex = centers.indexOfFirst { it.toDouble() >= hz }.let { if (it < 0) centers.lastIndex else it }
-                val lowerIndex = (upperIndex - 1).coerceAtLeast(0)
-                val lowerHz = centers[lowerIndex].toDouble()
-                val upperHz = centers[upperIndex].toDouble()
-                val lowerGain = eqPrefs.getFloat("band_" + lowerIndex, 0f)
-                val upperGain = eqPrefs.getFloat("band_" + upperIndex, 0f)
-                val fraction = if (upperIndex == lowerIndex || upperHz == lowerHz) 0.0 else
-                    ((kotlin.math.ln(hz.toDouble()) - kotlin.math.ln(lowerHz)) /
-                        (kotlin.math.ln(upperHz) - kotlin.math.ln(lowerHz))).coerceIn(0.0, 1.0)
-                val interpolatedGain = lowerGain + (upperGain - lowerGain) * fraction.toFloat()
-                val level = (interpolatedGain * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
-                effect.setBandLevel(band.toShort(), level.toShort())
-            }
-            effect.setEnabled(eqPrefs.getBoolean("enabled", false))
-            publishEqualizerStatus(true, bandCount, if (eqPrefs.getBoolean("enabled", false)) "Equalizador aplicado ao áudio" else "Efeito disponível; equalizador desativado")
+            applyEqualizerCurve(effect)
+            publishEqualizerStatus(
+                true,
+                effect.numberOfBands.toInt(),
+                if (eqPrefs.getBoolean("enabled", false)) "Equalizador aplicado ao áudio" else "Efeito disponível; equalizador desativado"
+            )
         }.onFailure { error ->
             publishEqualizerStatus(false, 0, "Não foi possível aplicar os ajustes: ${error.message ?: "erro do efeito de áudio"}")
         }
     }
+
+    private fun attachStandbyEqualizer(sessionId: Int) {
+        runCatching { standbyEqualizer?.release() }
+        standbyEqualizer = null
+        if (sessionId <= 0) return
+        runCatching { Equalizer(0, sessionId) }
+            .onSuccess { effect ->
+                standbyEqualizer = effect
+                runCatching { applyEqualizerCurve(effect) }
+                    .onFailure {
+                        runCatching { effect.release() }
+                        if (standbyEqualizer === effect) standbyEqualizer = null
+                    }
+            }
+    }
+
+    private fun applyStandbyEqualizerSettings() {
+        standbyEqualizer?.let { effect ->
+            runCatching { applyEqualizerCurve(effect) }
+        }
+    }
+
     private fun scheduleSleepTimer(minutes: Int) {
         sleepTimerRunnable?.let { stateHandler.removeCallbacks(it) }
         sleepTimerRunnable = null
@@ -514,7 +553,7 @@ class PlaybackService : MediaSessionService() {
             it.removeListener(playbackStateListener)
         }
         eqPrefs.unregisterOnSharedPreferenceChangeListener(eqListener)
-        runCatching { equalizer?.release() }; equalizer=null; attachedEqualizerSessionId=C.AUDIO_SESSION_ID_UNSET
+        runCatching { equalizer?.release() }; equalizer=null; runCatching { standbyEqualizer?.release() }; standbyEqualizer=null; attachedEqualizerSessionId=C.AUDIO_SESSION_ID_UNSET
         mediaSession?.release()
         mediaSession = null
         sessionPlayer = null
