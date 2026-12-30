@@ -209,8 +209,10 @@ class PlaybackService : MediaSessionService() {
             val bandCount = effect.numberOfBands.toInt()
             val centers = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
             for (band in 0 until bandCount) {
-                val hz = effect.getCenterFreq(band.toShort()).toInt().coerceAtLeast(1)
-                val upperIndex = centers.indexOfFirst { it >= hz }.let { if (it < 0) centers.lastIndex else it }
+                // Android Equalizer.getCenterFreq() returns milli-hertz, not hertz.
+                // Convert before mapping the device's bands to the app's 10-band curve.
+                val hz = (effect.getCenterFreq(band.toShort()).toInt() / 1000.0).coerceAtLeast(1.0)
+                val upperIndex = centers.indexOfFirst { it.toDouble() >= hz }.let { if (it < 0) centers.lastIndex else it }
                 val lowerIndex = (upperIndex - 1).coerceAtLeast(0)
                 val lowerHz = centers[lowerIndex].toDouble()
                 val upperHz = centers[upperIndex].toDouble()
