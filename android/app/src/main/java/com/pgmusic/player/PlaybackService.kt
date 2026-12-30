@@ -19,7 +19,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
-import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -31,16 +30,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 @OptIn(UnstableApi::class)
-private class CrossfadeSessionPlayer(initialPlayer: Player) : ForwardingPlayer(initialPlayer) {
-    fun switchTo(newPlayer: Player) {
-        setPlayer(newPlayer)
-    }
-}
-
-@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
-    private var sessionPlayer: CrossfadeSessionPlayer? = null
     private var activeExoPlayer: ExoPlayer? = null
     private var standbyExoPlayer: ExoPlayer? = null
     private var standbyPreparedForIndex: Int = -1
@@ -118,10 +109,8 @@ class PlaybackService : MediaSessionService() {
         val player = buildCrossfadePlayer()
         activeExoPlayer = player
         restorePlaybackState(player)
-        val forwardingPlayer = CrossfadeSessionPlayer(player)
-        sessionPlayer = forwardingPlayer
-        forwardingPlayer.addListener(playbackStateListener)
-        mediaSession = MediaSession.Builder(this, forwardingPlayer).build()
+        player.addListener(playbackStateListener)
+        mediaSession = MediaSession.Builder(this, player).build()
         player.currentMediaItem?.let(::loadLockScreenArtwork)
         restoreSleepTimer()
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
@@ -248,7 +237,9 @@ class PlaybackService : MediaSessionService() {
         activeExoPlayer = incoming
         standbyExoPlayer = null
         standbyPreparedForIndex = -1
-        sessionPlayer?.switchTo(incoming)
+        outgoing.removeListener(playbackStateListener)
+        incoming.addListener(playbackStateListener)
+        mediaSession?.player = incoming
         switchingCrossfadePlayer = false
         runCatching { standbyEqualizer?.release() }
         standbyEqualizer = null
@@ -556,7 +547,6 @@ class PlaybackService : MediaSessionService() {
         runCatching { equalizer?.release() }; equalizer=null; runCatching { standbyEqualizer?.release() }; standbyEqualizer=null; attachedEqualizerSessionId=C.AUDIO_SESSION_ID_UNSET
         mediaSession?.release()
         mediaSession = null
-        sessionPlayer = null
         activeExoPlayer?.let { runCatching { it.release() } }
         activeExoPlayer = null
         standbyExoPlayer?.let { runCatching { it.release() } }
