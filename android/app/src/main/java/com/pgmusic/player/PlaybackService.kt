@@ -19,7 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.media3.common.Player
-import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -31,7 +31,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 @OptIn(UnstableApi::class)
-private class CrossfadeSessionPlayer(initialPlayer: Player) : ForwardingSimpleBasePlayer(initialPlayer) {
+private class CrossfadeSessionPlayer(initialPlayer: Player) : ForwardingPlayer(initialPlayer) {
     fun switchTo(newPlayer: Player) {
         setPlayer(newPlayer)
     }
