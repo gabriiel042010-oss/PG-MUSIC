@@ -353,6 +353,13 @@ fun PgMusicApp() {
             }
         }
         activePlayer.addListener(listener)
+        // A sessão pode já estar tocando quando a Activity reconecta.
+        // Sincronizar o estado inicial evita que o botão mostre Play enquanto o áudio toca.
+        isPlaying = activePlayer.isPlaying
+        shuffleEnabled = activePlayer.shuffleModeEnabled
+        repeatMode = activePlayer.repeatMode
+        positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+        durationMs = activePlayer.duration.takeIf { it > 0L } ?: 0L
         activePlayer.currentMediaItem?.let { item ->
             val uri = item.localConfiguration?.uri?.toString()
             currentIndex = latestTracks.indexOfFirst { it.uri == uri }
@@ -387,7 +394,10 @@ fun PgMusicApp() {
 
     fun addTracksToQueue(selected: List<AudioTrack>) {
         val activePlayer = player ?: return
-        val uniqueTracks = selected.distinctBy { it.uri }
+        val queuedUris = (0 until activePlayer.mediaItemCount).mapNotNull {
+            activePlayer.getMediaItemAt(it).localConfiguration?.uri?.toString()
+        }.toHashSet()
+        val uniqueTracks = selected.distinctBy { it.uri }.filterNot { it.uri in queuedUris }
         if (uniqueTracks.isEmpty()) return
         val items = uniqueTracks.map { track ->
             MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
@@ -1269,9 +1279,33 @@ private fun FolderScreen(
     onChooseFolder: () -> Unit, onClearFolder: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var folderPath by androidx.compose.runtime.saveable.rememberSaveable(selectedFolder?.toString()) {
+        mutableStateOf(emptyList<String>())
+    }
     var folderStack by remember(selectedFolder) { mutableStateOf(emptyList<DocumentFile>()) }
     val rootDirectory = remember(context, selectedFolder) {
         selectedFolder?.let { uri -> runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull() }
+    }
+    // Rebuild the folder navigation path after switching tabs or recreating the screen.
+    LaunchedEffect(rootDirectory, folderPath) {
+        val root = rootDirectory ?: run {
+            folderStack = emptyList()
+            return@LaunchedEffect
+        }
+        val restored = withContext(Dispatchers.IO) {
+            val result = ArrayList<DocumentFile>()
+            var directory = root
+            for (folderName in folderPath) {
+                val next = runCatching {
+                    directory.listFiles().firstOrNull { it.isDirectory && it.name == folderName }
+                }.getOrNull() ?: break
+                result.add(next)
+                directory = next
+            }
+            result
+        }
+        folderStack = restored
+        if (restored.size != folderPath.size) folderPath = folderPath.take(restored.size)
     }
     val currentDirectory = folderStack.lastOrNull() ?: rootDirectory
     var childFolders by remember { mutableStateOf(emptyList<DocumentFile>()) }
@@ -1304,27 +1338,32 @@ private fun FolderScreen(
     }
 
     fun playFromFolder(track: AudioTrack) {
-        // A new manual selection replaces the previous folder scan immediately.
+        // Coloca imediatamente na fila todas as faixas do cantor/pasta atual.
+        // A sequência das próximas pastas é anexada em segundo plano.
         folderPlaybackJob?.cancel()
         isPreparingFolderQueue = false
-        onSelectTrack(listOf(track), 0)
+        val currentFolderTracks = folderTracks
+        val selectedIndex = currentFolderTracks.indexOfFirst { it.uri == track.uri }
+        onSelectTrack(
+            if (selectedIndex >= 0) currentFolderTracks else listOf(track),
+            if (selectedIndex >= 0) selectedIndex else 0
+        )
         isPreparingFolderQueue = true
         folderError = null
         folderPlaybackJob = folderPlaybackScope.launch {
             try {
-                // Reuse the background pre-scan whenever possible. Only scan here
-                // if preloading failed or this screen was opened just now.
                 folderSequenceJob?.join()
                 val sequence = folderSequenceCache ?: withContext(Dispatchers.IO) {
                     val root = rootDirectory
                         ?: throw IllegalStateException("A pasta principal não está disponível.")
                     collectFolderAudioTracks(context, root)
                 }.also { folderSequenceCache = it }
-                val startIndex = sequence.indexOfFirst { it.uri == track.uri }
-                if (startIndex < 0) {
+                val currentUris = currentFolderTracks.map { it.uri }.toHashSet()
+                val lastCurrentFolderIndex = sequence.indexOfLast { it.uri in currentUris }
+                if (lastCurrentFolderIndex < 0 || track.uri !in currentUris) {
                     folderError = "A música começou, mas não foi possível preparar as próximas pastas. Confira o acesso à pasta principal."
                 } else {
-                    val remainingTracks = sequence.drop(startIndex + 1)
+                    val remainingTracks = sequence.drop(lastCurrentFolderIndex + 1)
                     if (remainingTracks.isNotEmpty()) onAddTracksToQueue(remainingTracks)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1439,7 +1478,12 @@ private fun FolderScreen(
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = { if (folderStack.isNotEmpty()) folderStack = folderStack.dropLast(1) },
+                            onClick = {
+                                if (folderStack.isNotEmpty()) {
+                                    folderStack = folderStack.dropLast(1)
+                                    folderPath = folderPath.dropLast(1)
+                                }
+                            },
                             enabled = folderStack.isNotEmpty()
                         ) {
                             Icon(Icons.Default.ArrowBack, "Voltar", tint = if (folderStack.isNotEmpty()) Purple else Muted)
@@ -1452,7 +1496,7 @@ private fun FolderScreen(
                                 color = Muted, fontSize = 10.sp, maxLines = 1
                             )
                         }
-                        IconButton(onClick = { folderStack = emptyList() }, enabled = folderStack.isNotEmpty()) {
+                        IconButton(onClick = { folderStack = emptyList(); folderPath = emptyList() }, enabled = folderStack.isNotEmpty()) {
                             Icon(Icons.Default.Home, "Início do armazenamento", tint = Purple)
                         }
                         IconButton(onClick = onChooseFolder) {
@@ -1518,6 +1562,7 @@ private fun FolderScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     folderStack = folderStack + folder
+                                    folderPath = folderPath + (folder.name ?: "")
                                     folderSearch = ""
                                 }
                             ) {
