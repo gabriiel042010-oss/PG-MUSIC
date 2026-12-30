@@ -857,18 +857,36 @@ private fun FolderSequenceScreen(
             }
         }
     }
+    val sequenceCache = remember(root) { mutableMapOf<String, List<AudioTrack>>() }
     LaunchedEffect(preparing, selectedPaths, root) {
         if (!preparing) return@LaunchedEffect
+        val pathsToPrepare = selectedPaths.toList()
+        val rootToPrepare = root
         try {
             val orderedTracks = withContext(Dispatchers.IO) {
-                selectedPaths.flatMap { selectedPath ->
-                    var current = root ?: throw IllegalStateException("Pasta principal indisponível.")
-                    for (segment in selectedPath.split('/').filter { it.isNotBlank() }) {
-                        current = current.listFiles().firstOrNull { it.isDirectory && it.name == segment }
-                            ?: throw IllegalStateException("A pasta $segment não está mais disponível.")
+                val combined = ArrayList<AudioTrack>()
+                val seenUris = HashSet<String>()
+                for (selectedPath in pathsToPrepare) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val cached = sequenceCache[selectedPath]
+                    val tracks = cached ?: run {
+                        var current = rootToPrepare
+                            ?: throw IllegalStateException("Pasta principal indisponível.")
+                        for (segment in selectedPath.split('/').filter { it.isNotBlank() }) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            current = current.listFiles().firstOrNull {
+                                it.isDirectory && it.name == segment && it.canRead()
+                            } ?: throw IllegalStateException("A pasta $segment não está mais disponível.")
+                        }
+                        collectFolderAudioTracks(context, current).also {
+                            sequenceCache[selectedPath] = it
+                        }
                     }
-                    collectFolderAudioTracks(context, current)
-                }.distinctBy { it.uri }
+                    for (track in tracks) {
+                        if (seenUris.add(track.uri)) combined.add(track)
+                    }
+                }
+                combined
             }
             if (orderedTracks.isEmpty()) error = "As pastas selecionadas não contêm músicas compatíveis."
             else onPlaySequence(orderedTracks)
