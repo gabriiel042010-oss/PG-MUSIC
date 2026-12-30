@@ -37,6 +37,7 @@ private class CrossfadeSessionPlayer(initialPlayer: Player) : ForwardingSimpleBa
     }
 }
 
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var sessionPlayer: CrossfadeSessionPlayer? = null
@@ -45,6 +46,7 @@ class PlaybackService : MediaSessionService() {
     private var standbyPreparedForIndex: Int = -1
     private var crossfadeRunning = false
     private var crossfadeStartedAtMs = 0L
+    private var crossfadeActiveDurationMs = 5000L
     private val crossfadePrefs by lazy { getSharedPreferences("pg_music_crossfade", MODE_PRIVATE) }
     private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkLoadJob: Job? = null
@@ -127,7 +129,7 @@ class PlaybackService : MediaSessionService() {
         if (player.audioSessionId > 0) attachEqualizer(player.audioSessionId)
     }
 
-    private fun buildCrossfadePlayer(): ExoPlayer {
+    private fun buildCrossfadePlayer(handleAudioFocus: Boolean = true): ExoPlayer {
         val diagnosticProcessor = AudioDiagnosticsProcessor()
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
@@ -139,7 +141,7 @@ class PlaybackService : MediaSessionService() {
         return ExoPlayer.Builder(this, renderersFactory).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), handleAudioFocus
             )
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
@@ -162,9 +164,8 @@ class PlaybackService : MediaSessionService() {
                 cancelCrossfade(clearPrepared = true)
                 return
             }
-            val durationMs = crossfadePrefs.getInt("duration_ms", 5000).coerceIn(3000, 10000).toLong()
             val progress = ((android.os.SystemClock.elapsedRealtime() - crossfadeStartedAtMs).toFloat() /
-                durationMs.toFloat()).coerceIn(0f, 1f)
+                crossfadeActiveDurationMs.toFloat()).coerceIn(0f, 1f)
             val angle = progress * (Math.PI.toFloat() / 2f)
             outgoing.volume = kotlin.math.cos(angle).coerceIn(0f, 1f)
             incoming.volume = kotlin.math.sin(angle).coerceIn(0f, 1f)
@@ -192,21 +193,23 @@ class PlaybackService : MediaSessionService() {
             else -> -1
         }
         if (nextIndex < 0 || nextIndex == currentIndex) return
-        val durationMs = crossfadePrefs.getInt("duration_ms", 5000).coerceIn(3000, 10000).toLong()
+        val configuredDurationMs = crossfadePrefs.getInt("duration_ms", 5000).coerceIn(3000, 10000).toLong()
         val trackDuration = outgoing.duration
         if (trackDuration <= 0L || trackDuration == C.TIME_UNSET) return
+        val effectiveDurationMs = minOf(configuredDurationMs, trackDuration).coerceAtLeast(500L)
         val remainingMs = trackDuration - outgoing.currentPosition
-        if (remainingMs > durationMs + 4000L) return
+        if (remainingMs > effectiveDurationMs + 4000L) return
 
         if (standbyPreparedForIndex != nextIndex || standbyExoPlayer == null) {
             prepareStandbyPlayer(outgoing, nextIndex)
             return
         }
         val incoming = standbyExoPlayer ?: return
-        if (remainingMs <= durationMs && incoming.playbackState == Player.STATE_READY) {
+        if (remainingMs <= effectiveDurationMs && incoming.playbackState == Player.STATE_READY) {
             incoming.volume = 0f
             incoming.play()
             crossfadeRunning = true
+            crossfadeActiveDurationMs = effectiveDurationMs
             crossfadeStartedAtMs = android.os.SystemClock.elapsedRealtime()
             stateHandler.removeCallbacks(crossfadeFadeRunnable)
             stateHandler.post(crossfadeFadeRunnable)
@@ -215,7 +218,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun prepareStandbyPlayer(outgoing: ExoPlayer, nextIndex: Int) {
         cancelCrossfade(clearPrepared = true)
-        val incoming = buildCrossfadePlayer()
+        val incoming = buildCrossfadePlayer(handleAudioFocus = false)
         standbyExoPlayer = incoming
         standbyPreparedForIndex = nextIndex
         val items = (0 until outgoing.mediaItemCount).map(outgoing::getMediaItemAt)
