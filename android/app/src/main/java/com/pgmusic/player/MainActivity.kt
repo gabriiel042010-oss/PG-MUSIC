@@ -2459,8 +2459,7 @@ private fun collectFolderAudioTracks(
                         val extension = name.substringAfterLast('.', "").lowercase()
                         // Known audio extensions avoid an expensive provider MIME lookup.
                         val isAudio = extension in supportedExtensions ||
-                            (extension.isNotEmpty() && child.type?.startsWith("audio/") == true) ||
-                            (extension.isEmpty() && child.type?.startsWith("audio/") == true)
+                            (child.type ?: context.contentResolver.getType(child.uri).orEmpty()).startsWith("audio/")
                         if (isAudio) audioFiles.add(child)
                     }
                 }
