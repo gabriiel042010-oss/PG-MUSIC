@@ -17,6 +17,7 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Leitura da biblioteca de áudio do Android com permissão do sistema.
 - Escolha manual de uma pasta e leitura recursiva das subpastas.
 - Navegação por pastas, busca e seleção múltipla de músicas.
+- Reprodução contínua: ao tocar uma faixa dentro da pasta escolhida, a fila percorre as demais músicas e subpastas em ordem, avançando automaticamente até o fim da árvore selecionada.
 - Organização por músicas, artistas, álbuns e gêneros.
 - Ordenação por título, artista, álbum, gênero e duração.
 - Playlists salvas no aparelho, com renomear, excluir, adicionar/remover faixas e tocar a lista.
@@ -38,7 +39,10 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 - Acesso à biblioteca de áudio ou autorização para a pasta escolhida.
 - O equalizador depende dos efeitos de áudio disponíveis no aparelho.
 
-### Revisão técnica v0.6.3
+### Revisão técnica v0.6.8
+
+- Corrigida a conversão de frequência do equalizador: as frequências retornadas pelo Android são convertidas de mili-hertz para hertz antes de mapear os 10 controles do app para as bandas reais do dispositivo.
+- A sequência iniciada em uma pasta é montada em segundo plano, ignora documentos indisponíveis e limita a varredura para evitar percursos excessivos em árvores muito grandes.
 
 - A navegação por pastas deixou de consultar os metadados completos de todos os arquivos ao abrir um diretório; usa o nome do arquivo para manter a listagem leve e evitar encerramentos em pastas grandes.
 
@@ -58,4 +62,4 @@ O projeto nativo fica na pasta `android/` e usa Kotlin, Jetpack Compose e Media3
 
 ## Download do APK Android
 
-O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.6.3`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
+O APK mais recente é publicado automaticamente pelo GitHub Actions com o nome `PG-MUSIC-Android-v0.6.8`. Abra a execução mais recente do workflow **Build PG MUSIC APK** e baixe o artefato na seção Artifacts.
