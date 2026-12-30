@@ -313,6 +313,8 @@ fun PgMusicApp() {
         }
     }
     var player by remember { mutableStateOf<MediaController?>(null) }
+    // Keep a requested sequence until the asynchronous MediaController connection is ready.
+    var pendingPlayback by remember { mutableStateOf<Pair<List<AudioTrack>, Int>?>(null) }
     val sessionToken = remember(context) {
         SessionToken(context, ComponentName(context, PlaybackService::class.java))
     }
@@ -398,10 +400,18 @@ fun PgMusicApp() {
     }
 
     fun playTrackSequence(selected: List<AudioTrack>, startIndex: Int = 0) {
-        val activePlayer = player ?: return
         val uniqueTracks = selected.distinctBy { it.uri }
         if (uniqueTracks.isEmpty()) return
         val safeStart = startIndex.coerceIn(0, uniqueTracks.lastIndex)
+        val activePlayer = player
+        if (activePlayer == null) {
+            // MediaController connects asynchronously. Do not silently discard a tap
+            // made while the service session is still starting.
+            pendingPlayback = uniqueTracks to safeStart
+            selectedSong = uniqueTracks[safeStart].title
+            return
+        }
+        pendingPlayback = null
         val items = uniqueTracks.map { track ->
             MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaMetadata(
                 androidx.media3.common.MediaMetadata.Builder()
@@ -415,25 +425,16 @@ fun PgMusicApp() {
         selectedSong = uniqueTracks[safeStart].title
     }
 
-    fun startTrack(index: Int) {
-        val activePlayer = player ?: return
-        if (index !in tracks.indices) return
-        val safeIndex = index
-        val mediaItems = tracks.map { track ->
-            val uri = Uri.parse(track.uri)
-            MediaItem.Builder().setUri(uri).setMediaMetadata(
-                androidx.media3.common.MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album)
-                    .build()
-            ).build()
+    LaunchedEffect(player, pendingPlayback) {
+        val pending = pendingPlayback
+        if (player != null && pending != null) {
+            playTrackSequence(pending.first, pending.second)
         }
-        activePlayer.setMediaItems(mediaItems, safeIndex, 0L)
-        activePlayer.prepare()
-        activePlayer.play()
-        currentIndex = safeIndex
-        selectedSong = tracks[safeIndex].title
+    }
+
+    fun startTrack(index: Int) {
+        if (index !in tracks.indices) return
+        playTrackSequence(tracks, index)
     }
     var permissionGranted by remember(context) {
         mutableStateOf(
@@ -1780,7 +1781,7 @@ private fun SettingsScreen(
             Divider(color = Muted.copy(alpha = 0.2f))
             Text("Criado por", color = Muted, fontSize = 11.sp)
             Text("@gabriel257_", color = Purple, fontWeight = FontWeight.Bold)
-            Text("PG MUSIC • versão 0.6.8", color = Muted, fontSize = 10.sp)
+            Text("PG MUSIC • versão 0.7.0", color = Muted, fontSize = 10.sp)
         }
     }
     }
