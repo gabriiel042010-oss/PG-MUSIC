@@ -2127,6 +2127,54 @@ private fun SettingsScreen(
             Text("Velocidade atual: ${playbackSpeed}x",color=Purple,fontSize=12.sp)
         }
     }
+    val crossfadePrefs = remember(context) {
+        context.getSharedPreferences("pg_music_crossfade", android.content.Context.MODE_PRIVATE)
+    }
+    var crossfadeEnabled by remember(context) {
+        mutableStateOf(crossfadePrefs.getBoolean("enabled", false))
+    }
+    var crossfadeDurationMs by remember(context) {
+        mutableFloatStateOf(crossfadePrefs.getInt("duration_ms", 5000).toFloat())
+    }
+    Spacer(Modifier.height(12.dp))
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Crossfade", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Mistura o final de uma música com o começo da próxima.", color = Muted, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = crossfadeEnabled,
+                    onCheckedChange = {
+                        crossfadeEnabled = it
+                        crossfadePrefs.edit().putBoolean("enabled", it).apply()
+                    }
+                )
+            }
+            Text(
+                "Duração da transição: ${(crossfadeDurationMs / 1000f).toInt()} segundos",
+                color = Purple,
+                fontSize = 12.sp
+            )
+            Slider(
+                value = crossfadeDurationMs,
+                onValueChange = { crossfadeDurationMs = it },
+                onValueChangeFinished = {
+                    crossfadePrefs.edit().putInt("duration_ms", crossfadeDurationMs.toInt()).apply()
+                },
+                valueRange = 3000f..10000f,
+                steps = 6,
+                enabled = crossfadeEnabled
+            )
+            Text(
+                "Funciona na reprodução em sequência. Durante o uso aleatório ou repetição de uma faixa, a transição fica desativada para preservar a ordem da fila.",
+                color = Muted,
+                fontSize = 10.sp
+            )
+        }
+    }
+
     Spacer(Modifier.height(12.dp))
     Spacer(Modifier.height(12.dp)); Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)){Column(Modifier.fillMaxWidth().padding(16.dp)){Text("Notificações",color=Color.White,fontWeight=FontWeight.SemiBold);Text("Permita notificações para facilitar o acesso aos controles.",color=Muted,fontSize=12.sp);if(notifications)Text("Permissão concedida",color=Purple) else if(Build.VERSION.SDK_INT>=33)Button(onClick={launcher.launch(Manifest.permission.POST_NOTIFICATIONS)},colors=ButtonDefaults.buttonColors(containerColor=Purple)){Text("Permitir notificações",color=Bg)}}}
     Spacer(Modifier.height(12.dp))
