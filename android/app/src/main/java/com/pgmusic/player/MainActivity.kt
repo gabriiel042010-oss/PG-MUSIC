@@ -731,14 +731,6 @@ private fun FolderSequenceScreen(
     fun folderPath(folder: DocumentFile): String =
         (path + (folder.name ?: "")).filter { it.isNotBlank() }.joinToString("/")
 
-    fun playSequence() {
-        if (selectedPaths.isEmpty() || root == null || preparing) return
-        preparing = true
-        error = null
-        // Resolve each selected artist folder and collect its tracks in selection order.
-        androidx.compose.runtime.LaunchedEffect // marker
-    }
-
     Column(Modifier.fillMaxSize()) {
         Text("Sequência de cantores", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("Escolha as pastas dos cantores e organize a ordem de reprodução.", color = Muted, fontSize = 12.sp)
