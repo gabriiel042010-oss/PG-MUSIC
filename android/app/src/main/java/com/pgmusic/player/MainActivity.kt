@@ -1283,6 +1283,25 @@ private fun FolderScreen(
     var isPreparingFolderQueue by remember { mutableStateOf(false) }
     val folderPlaybackScope = rememberCoroutineScope()
     var folderPlaybackJob by remember { mutableStateOf<Job?>(null) }
+    var folderSequenceCache by remember(selectedFolder, refreshVersion) {
+        mutableStateOf<List<AudioTrack>?>(null)
+    }
+    var folderSequenceJob by remember(selectedFolder, refreshVersion) {
+        mutableStateOf<Job?>(null)
+    }
+
+    // Prepare the complete folder order as soon as the folder screen opens.
+    // The result is cached so later taps do not rescan the entire storage tree.
+    LaunchedEffect(rootDirectory, refreshVersion) {
+        folderSequenceCache = null
+        folderSequenceJob = if (rootDirectory != null) {
+            launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { collectFolderAudioTracks(context, rootDirectory) }
+                }.onSuccess { sequence -> folderSequenceCache = sequence }
+            }
+        } else null
+    }
 
     fun playFromFolder(track: AudioTrack) {
         // A new manual selection replaces the previous folder scan immediately.
@@ -1293,11 +1312,14 @@ private fun FolderScreen(
         folderError = null
         folderPlaybackJob = folderPlaybackScope.launch {
             try {
-                val sequence = withContext(Dispatchers.IO) {
+                // Reuse the background pre-scan whenever possible. Only scan here
+                // if preloading failed or this screen was opened just now.
+                folderSequenceJob?.join()
+                val sequence = folderSequenceCache ?: withContext(Dispatchers.IO) {
                     val root = rootDirectory
                         ?: throw IllegalStateException("A pasta principal não está disponível.")
                     collectFolderAudioTracks(context, root)
-                }
+                }.also { folderSequenceCache = it }
                 val startIndex = sequence.indexOfFirst { it.uri == track.uri }
                 if (startIndex < 0) {
                     folderError = "A música começou, mas não foi possível preparar as próximas pastas. Confira o acesso à pasta principal."
