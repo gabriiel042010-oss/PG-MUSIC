@@ -205,11 +205,12 @@ class PlaybackService : MediaSessionService() {
             return
         }
         val incoming = standbyExoPlayer ?: return
-        if (remainingMs <= effectiveDurationMs && incoming.playbackState == Player.STATE_READY) {
+        if (remainingMs <= effectiveDurationMs + 300L &&
+            remainingMs > 300L && incoming.playbackState == Player.STATE_READY) {
             incoming.volume = 0f
             incoming.play()
             crossfadeRunning = true
-            crossfadeActiveDurationMs = effectiveDurationMs
+            crossfadeActiveDurationMs = minOf(effectiveDurationMs, remainingMs - 250L).coerceAtLeast(200L)
             crossfadeStartedAtMs = android.os.SystemClock.elapsedRealtime()
             stateHandler.removeCallbacks(crossfadeFadeRunnable)
             stateHandler.post(crossfadeFadeRunnable)
