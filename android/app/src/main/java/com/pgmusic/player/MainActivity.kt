@@ -1281,19 +1281,25 @@ private fun FolderScreen(
     var isPreparingFolderQueue by remember { mutableStateOf(false) }
     val folderPlaybackScope = rememberCoroutineScope()
 
-    fun playFromFolder(track: AudioTrack, fallbackTracks: List<AudioTrack>, fallbackIndex: Int) {
+    fun playFromFolder(track: AudioTrack) {
         if (isPreparingFolderQueue) return
         folderPlaybackScope.launch {
             isPreparingFolderQueue = true
+            folderError = null
             try {
-                val sequence = runCatching {
-                    withContext(Dispatchers.IO) {
-                        rootDirectory?.let { collectFolderAudioTracks(context, it) }.orEmpty()
-                    }
-                }.getOrDefault(emptyList())
+                val sequence = withContext(Dispatchers.IO) {
+                    val root = rootDirectory
+                        ?: throw IllegalStateException("A pasta principal não está disponível.")
+                    collectFolderAudioTracks(context, root)
+                }
                 val startIndex = sequence.indexOfFirst { it.uri == track.uri }
-                if (startIndex >= 0) onSelectTrack(sequence, startIndex)
-                else onSelectTrack(fallbackTracks, fallbackIndex)
+                if (sequence.isEmpty() || startIndex < 0) {
+                    folderError = "Não foi possível montar a sequência completa. Confira se o PG MUSIC ainda tem acesso à pasta principal e selecione o armazenamento novamente."
+                } else {
+                    onSelectTrack(sequence, startIndex)
+                }
+            } catch (_: Exception) {
+                folderError = "Falha ao ler as subpastas. Confira a permissão do armazenamento e tente selecionar a pasta principal novamente."
             } finally {
                 isPreparingFolderQueue = false
             }
@@ -1509,11 +1515,11 @@ private fun FolderScreen(
                                         colors = CheckboxDefaults.colors(checkedColor = Purple, uncheckedColor = Muted)
                                     )
                                     TrackArtwork(track.uri, "Capa de ${track.title}", Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)))
-                                    Column(Modifier.weight(1f).clickable { playFromFolder(track, visibleTracks, index) }.padding(start = 9.dp)) {
+                                    Column(Modifier.weight(1f).clickable { playFromFolder(track) }.padding(start = 9.dp)) {
                                         Text(track.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                                         Text("Artista desconhecido", color = Muted, fontSize = 10.sp, maxLines = 1)
                                     }
-                                    IconButton(onClick = { playFromFolder(track, visibleTracks, index) }, enabled = !isPreparingFolderQueue) {
+                                    IconButton(onClick = { playFromFolder(track) }, enabled = !isPreparingFolderQueue) {
                                         Icon(Icons.Default.PlayArrow, "Reproduzir ${track.title}", tint = Purple)
                                     }
                                 }
@@ -2399,22 +2405,30 @@ private fun collectFolderAudioTracks(
 ): List<AudioTrack> {
     val supportedExtensions = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma", "3gp", "amr")
     val found = mutableListOf<AudioTrack>()
+    val visitedDirectories = mutableSetOf<String>()
+    val maxDepth = 16
+    val maxTracks = 4000
 
     fun visit(directory: DocumentFile, depth: Int) {
-        if (depth > 16 || found.size >= 4000) return
-        val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
+        if (depth > maxDepth || found.size >= maxTracks) return
+        // Some SAF providers report canRead() incorrectly. Let listFiles() be the
+        // real access check and isolate failures to the affected subdirectory.
+        if (!visitedDirectories.add(directory.uri.toString())) return
+        val children = directory.listFiles().toList()
+
+        // Depth-first order: files in the current folder, then each child folder
+        // alphabetically. This keeps each artist together before moving to the
+        // next artist, and each style together before moving to the next style.
         children.asSequence()
-            .filter { it.isFile && it.canRead() }
+            .filter { it.isFile }
             .sortedBy { it.name.orEmpty().lowercase() }
             .forEach { file ->
-                if (found.size >= 4000) return@forEach
+                if (found.size >= maxTracks) return@forEach
                 runCatching {
                     val name = file.name ?: return@runCatching
                     val extension = name.substringAfterLast('.', "").lowercase()
                     val mime = file.type ?: context.contentResolver.getType(file.uri).orEmpty()
                     if (!mime.startsWith("audio/") && extension !in supportedExtensions) return@runCatching
-                    // Build the folder queue using file names only. Reading embedded
-                    // metadata for every file makes large storage trees extremely slow.
                     val title = name.substringBeforeLast('.').ifBlank { name }
                     found.add(
                         AudioTrack(
@@ -2426,12 +2440,21 @@ private fun collectFolderAudioTracks(
                     )
                 }
             }
+
         children.asSequence()
-            .filter { it.isDirectory && it.canRead() }
+            .filter { it.isDirectory }
             .sortedBy { it.name.orEmpty().lowercase() }
-            .forEach { child -> if (found.size < 4000) visit(child, depth + 1) }
+            .forEach { child ->
+                if (found.size < maxTracks) {
+                    // A single inaccessible artist/style folder must not abort the
+                    // remaining folders in the selected storage tree.
+                    runCatching { visit(child, depth + 1) }
+                }
+            }
     }
 
+    // Root access errors intentionally propagate so playback does not silently
+    // fall back to only the currently open artist folder.
     visit(root, 0)
     return found.distinctBy { it.uri }
 }
