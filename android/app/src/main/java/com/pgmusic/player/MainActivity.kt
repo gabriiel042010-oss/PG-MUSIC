@@ -1284,6 +1284,9 @@ private fun FolderScreen(
 
     fun playFromFolder(track: AudioTrack) {
         if (isPreparingFolderQueue) return
+        // Start the tapped file immediately. Folder traversal must never block
+        // the first audible playback.
+        onSelectTrack(listOf(track), 0)
         folderPlaybackScope.launch {
             isPreparingFolderQueue = true
             folderError = null
@@ -1294,13 +1297,15 @@ private fun FolderScreen(
                     collectFolderAudioTracks(context, root)
                 }
                 val startIndex = sequence.indexOfFirst { it.uri == track.uri }
-                if (sequence.isEmpty() || startIndex < 0) {
-                    folderError = "Não foi possível montar a sequência completa. Confira se o PG MUSIC ainda tem acesso à pasta principal e selecione o armazenamento novamente."
+                if (startIndex < 0) {
+                    folderError = "A música começou, mas não foi possível preparar as próximas pastas. Confira o acesso à pasta principal."
                 } else {
-                    onSelectTrack(sequence, startIndex)
+                    val remainingTracks = sequence.drop(startIndex + 1)
+                    if (remainingTracks.isNotEmpty()) onAddTracksToQueue(remainingTracks)
                 }
             } catch (_: Exception) {
-                folderError = "Falha ao ler as subpastas. Confira a permissão do armazenamento e tente selecionar a pasta principal novamente."
+                // Keep the selected track playing even if another folder cannot be read.
+                folderError = "A música começou, mas houve uma falha ao ler as próximas pastas. Verifique a permissão do armazenamento."
             } finally {
                 isPreparingFolderQueue = false
             }
