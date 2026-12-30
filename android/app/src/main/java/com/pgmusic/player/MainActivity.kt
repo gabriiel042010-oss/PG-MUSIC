@@ -1312,6 +1312,24 @@ private fun FolderScreen(
     var folderTracks by remember { mutableStateOf(emptyList<AudioTrack>()) }
     var folderSearch by remember { mutableStateOf("") }
     var selectedFolderUris by remember(selectedFolder) { mutableStateOf(emptySet<String>()) }
+    val folderSequencePrefs = remember(context, selectedFolder) {
+        context.getSharedPreferences("pg_music_folder_sequences", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedPlaybackFolderPaths by rememberSaveable(selectedFolder?.toString()) {
+        mutableStateOf(
+            runCatching {
+                val raw = folderSequencePrefs.getString(selectedFolder?.toString().orEmpty(), "[]") ?: "[]"
+                val json = org.json.JSONArray(raw)
+                (0 until json.length()).map { json.getString(it) }
+            }.getOrDefault(emptyList())
+        )
+    }
+    LaunchedEffect(selectedFolder, selectedPlaybackFolderPaths) {
+        folderSequencePrefs.edit().putString(
+            selectedFolder?.toString().orEmpty(),
+            org.json.JSONArray().also { array -> selectedPlaybackFolderPaths.forEach(array::put) }.toString()
+        ).apply()
+    }
     var loading by remember { mutableStateOf(false) }
     var folderError by remember { mutableStateOf<String?>(null) }
     var isPreparingFolderQueue by remember { mutableStateOf(false) }
@@ -1426,6 +1444,46 @@ private fun FolderScreen(
     }
     val selectedTracks = visibleTracks.filter { it.uri in selectedFolderUris }
 
+    fun folderPathFor(folder: DocumentFile): String =
+        (folderPath + (folder.name ?: "")).filter { it.isNotBlank() }.joinToString("/")
+
+    fun resolvePlaybackFolder(path: String): DocumentFile? {
+        var directory = rootDirectory ?: return null
+        for (segment in path.split('/').filter { it.isNotBlank() }) {
+            directory = directory.listFiles().firstOrNull { it.isDirectory && it.name == segment } ?: return null
+        }
+        return directory
+    }
+
+    fun playSelectedFolderSequence() {
+        if (selectedPlaybackFolderPaths.isEmpty() || rootDirectory == null) return
+        folderPlaybackJob?.cancel()
+        folderPlaybackJob = folderPlaybackScope.launch {
+            isPreparingFolderQueue = true
+            folderError = null
+            try {
+                val orderedTracks = withContext(Dispatchers.IO) {
+                    selectedPlaybackFolderPaths.flatMap { path ->
+                        val directory = resolvePlaybackFolder(path)
+                            ?: throw IllegalStateException("Uma das pastas selecionadas não está mais disponível.")
+                        collectFolderAudioTracks(context, directory)
+                    }.distinctBy { it.uri }
+                }
+                if (orderedTracks.isEmpty()) {
+                    folderError = "As pastas escolhidas não contêm músicas compatíveis."
+                } else {
+                    onSelectTrack(orderedTracks, 0)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                folderError = "Não foi possível preparar as pastas escolhidas. Verifique o acesso ao armazenamento."
+            } finally {
+                isPreparingFolderQueue = false
+            }
+        }
+    }
+
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1533,8 +1591,67 @@ private fun FolderScreen(
                     Text(if (visibleTracks.isNotEmpty() && selectedFolderUris.containsAll(visibleTracks.map { it.uri })) "Desmarcar tudo" else "Selecionar tudo", color = Purple, fontSize = 11.sp)
                 }
             }
+            if (selectedPlaybackFolderPaths.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF241832)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("SEQUÊNCIA DE PASTAS", color = Purple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("${selectedPlaybackFolderPaths.size} pasta(s) na ordem escolhida", color = Muted, fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = { playSelectedFolderSequence() },
+                                enabled = !isPreparingFolderQueue,
+                                colors = ButtonDefaults.buttonColors(containerColor = Purple),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, null, tint = Bg)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Tocar sequência", color = Bg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        selectedPlaybackFolderPaths.forEachIndexed { index, path ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${index + 1}. ${path.substringAfterLast('/')}", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                IconButton(
+                                    onClick = {
+                                        if (index > 0) {
+                                            val updated = selectedPlaybackFolderPaths.toMutableList()
+                                            val item = updated.removeAt(index)
+                                            updated.add(index - 1, item)
+                                            selectedPlaybackFolderPaths = updated
+                                        }
+                                    },
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(32.dp)
+                                ) { Icon(Icons.Default.KeyboardArrowUp, "Mover pasta para cima", tint = if (index > 0) Purple else Muted) }
+                                IconButton(
+                                    onClick = {
+                                        if (index < selectedPlaybackFolderPaths.lastIndex) {
+                                            val updated = selectedPlaybackFolderPaths.toMutableList()
+                                            val item = updated.removeAt(index)
+                                            updated.add(index + 1, item)
+                                            selectedPlaybackFolderPaths = updated
+                                        }
+                                    },
+                                    enabled = index < selectedPlaybackFolderPaths.lastIndex,
+                                    modifier = Modifier.size(32.dp)
+                                ) { Icon(Icons.Default.KeyboardArrowDown, "Mover pasta para baixo", tint = if (index < selectedPlaybackFolderPaths.lastIndex) Purple else Muted) }
+                                IconButton(
+                                    onClick = { selectedPlaybackFolderPaths = selectedPlaybackFolderPaths - path },
+                                    modifier = Modifier.size(32.dp)
+                                ) { Icon(Icons.Default.Close, "Remover pasta", tint = Muted) }
+                            }
+                        }
+                    }
+                }
+            }
             if (isPreparingFolderQueue) {
-                Text("Preparando sequência das pastas…", color = Purple, fontSize = 11.sp)
+                Text("Preparando sequência escolhida…", color = Purple, fontSize = 11.sp)
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Purple)
             }
             if (loading) {
@@ -1566,11 +1683,23 @@ private fun FolderScreen(
                                     folderSearch = ""
                                 }
                             ) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Folder, null, tint = Purple, modifier = Modifier.size(27.dp))
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                         Text(folder.name ?: "Pasta sem nome", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text("Abrir diretório", color = Muted, fontSize = 10.sp)
+                                        Text("Abrir pasta", color = Muted, fontSize = 10.sp)
+                                    }
+                                    IconButton(onClick = {
+                                        val path = folderPathFor(folder)
+                                        selectedPlaybackFolderPaths = if (path in selectedPlaybackFolderPaths)
+                                            selectedPlaybackFolderPaths - path
+                                        else selectedPlaybackFolderPaths + path
+                                    }) {
+                                        Icon(
+                                            if (folderPathFor(folder) in selectedPlaybackFolderPaths) Icons.Default.CheckCircle else Icons.Default.PlaylistAdd,
+                                            if (folderPathFor(folder) in selectedPlaybackFolderPaths) "Remover da sequência" else "Adicionar à sequência",
+                                            tint = if (folderPathFor(folder) in selectedPlaybackFolderPaths) Purple else Muted
+                                        )
                                     }
                                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                                 }
